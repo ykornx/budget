@@ -100,11 +100,159 @@ function defaultData() {
   };
 }
 
+// ---------- Вход с парола (криптиране AES-GCM, ключ от PBKDF2) ----------
+const Lock = {
+  key: null, salt: null, iter: 310000, hiddenAt: 0,
+  b64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); },
+  unb64(s) { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); },
+  async derive(user, pass, salt, iter) {
+    const raw = new TextEncoder().encode(user.trim().toLowerCase() + '\n' + pass);
+    const base = await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  async encrypt(obj) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, new TextEncoder().encode(JSON.stringify(obj)));
+    return { enc: 1, kdf: { salt: this.b64(this.salt), iter: this.iter }, iv: this.b64(iv), ct: this.b64(ct) };
+  },
+  async decrypt(rec, key) {
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.unb64(rec.iv) }, key, this.unb64(rec.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  },
+  async encryptRaw(str) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, new TextEncoder().encode(str));
+    return { iv: this.b64(iv), ct: this.b64(ct) };
+  },
+  async decryptRaw(o) {
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.unb64(o.iv) }, this.key, this.unb64(o.ct)));
+  },
+  // Проверява потребител и парола срещу записаните криптирани данни; връща ключа или null.
+  async check(rec, user, pass) {
+    try { const key = await this.derive(user, pass, this.unb64(rec.kdf.salt), rec.kdf.iter); const data = await this.decrypt(rec, key); return { key, data }; }
+    catch { return null; }
+  }
+};
+
 let S = null;
 let saveTimer = null;
+let saveChain = Promise.resolve();
 function save() {
+  if (S) S.updatedAt = Math.max(Date.now(), (S.updatedAt || 0) + 1);
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => Store.set('data', S).catch((e) => toast('Грешка при запис: ' + e.message)), 150);
+  saveTimer = setTimeout(flushSave, 150);
+  Sync.schedule();
+}
+function normalizeData(d) {
+  const base = defaultData();
+  return { ...base, ...d, settings: { ...base.settings, ...d.settings }, funds: d.funds || [], fundOps: d.fundOps || [], templates: d.templates || [], rules: d.rules || {} };
+}
+
+// ---------- Синхронизация през GitHub Gist (само криптирани данни) ----------
+const GIST_FILE = 'budget-data.json';
+const Sync = {
+  cfg: null, token: null, busy: false, again: false, status: '', lastOk: 0, timer: null,
+  get on() { return !!(Lock.key && this.token && this.cfg?.gistId); },
+  get dirty() { return (S?.updatedAt || 0) > (this.cfg?.baseTs || 0); },
+  async api(path, opts = {}) {
+    let r;
+    try {
+      r = await fetch('https://api.github.com' + path, { ...opts, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + this.token, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } });
+    } catch { throw new Error('Няма връзка с GitHub'); }
+    if (r.status === 401) throw new Error('Токенът е невалиден или е изтекъл');
+    if (r.status === 403 || r.status === 404) throw new Error('Токенът няма права за Gist (отметка „gist“)');
+    if (!r.ok) throw new Error('GitHub отговори с грешка ' + r.status);
+    return r.json();
+  },
+  async readGist(id) {
+    const g = await this.api('/gists/' + id);
+    const f = g.files?.[GIST_FILE];
+    if (!f) throw new Error('Липсва файлът с данни в GitHub');
+    const text = f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content;
+    return JSON.parse(text);
+  },
+  async findGist() {
+    for (let page = 1; page <= 5; page++) {
+      const list = await this.api(`/gists?per_page=100&page=${page}`);
+      const g = list.find((x) => x.files && x.files[GIST_FILE]);
+      if (g) return g.id;
+      if (list.length < 100) break;
+    }
+    return null;
+  },
+  async record() { return { ...(await Lock.encrypt(S)), ts: S.updatedAt || 0 }; },
+  async saveCfg() {
+    if (!this.cfg || !Lock.key) return;
+    await Store.set('sync', { gistId: this.cfg.gistId, baseTs: this.cfg.baseTs || 0, tok: await Lock.encryptRaw(this.token) });
+  },
+  async load() {
+    const c = await Store.get('sync').catch(() => null);
+    if (!c || !Lock.key) return;
+    try { this.token = await Lock.decryptRaw(c.tok); this.cfg = { gistId: c.gistId, baseTs: c.baseTs || 0 }; }
+    catch { this.cfg = null; this.token = null; }
+  },
+  async disconnect() { this.cfg = null; this.token = null; this.status = ''; clearTimeout(this.timer); await Store.set('sync', null); },
+  schedule() {
+    if (!this.on) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.push(), 2500);
+  },
+  setStatus(s) { this.status = s; if (s === '') this.lastOk = Date.now(); if (location.hash.startsWith('#/settings') && !F) render(); },
+  async pull(manual) {
+    if (!this.on) return;
+    if (this.busy) { this.again = true; return; }
+    this.busy = true;
+    try {
+      const rec = await this.readGist(this.cfg.gistId);
+      if ((rec.ts || 0) > (this.cfg.baseTs || 0)) {
+        let data;
+        try { data = await Lock.decrypt(rec, Lock.key); }
+        catch { throw new Error('Данните в GitHub са с друга парола. Прекъсни и свържи синхронизацията отново.'); }
+        if (this.dirty && !confirm('Данните са променяни и на друго устройство.\n\nOK — вземи данните от GitHub (промените на това устройство ще се загубят)\nОтказ — запази данните от това устройство и ги качи в GitHub')) {
+          this.cfg.baseTs = rec.ts;
+          S.updatedAt = Math.max(Date.now(), rec.ts + 1);
+        } else {
+          closeSheet();
+          S = normalizeData(data); this.cfg.baseTs = rec.ts;
+          await flushSave(); applyTheme(); render();
+          if (!manual) toast('Данните са обновени от другото устройство');
+        }
+      }
+      await this.saveCfg();
+      this.setStatus('');
+      if (manual) toast('Синхронизирано ✓');
+    } catch (e) { this.setStatus(e.message); if (manual) toast(e.message); }
+    finally { this.busy = false; }
+    if (this.again || this.dirty) { this.again = false; if (this.dirty) this.push(); }
+  },
+  async push() {
+    if (!this.on || !this.dirty) return;
+    if (this.busy) { this.again = true; return; }
+    this.busy = true;
+    let needPull = false;
+    try {
+      const remote = await this.readGist(this.cfg.gistId);
+      if ((remote.ts || 0) > (this.cfg.baseTs || 0)) needPull = true;
+      else {
+        const rec = await this.record();
+        await this.api('/gists/' + this.cfg.gistId, { method: 'PATCH', body: JSON.stringify({ files: { [GIST_FILE]: { content: JSON.stringify(rec) } } }) });
+        this.cfg.baseTs = rec.ts;
+        await this.saveCfg();
+        this.setStatus('');
+      }
+    } catch (e) { this.setStatus(e.message); }
+    finally { this.busy = false; }
+    if (needPull) return this.pull();
+    if (this.again) { this.again = false; if (this.dirty) this.push(); }
+  }
+};
+function flushSave() {
+  clearTimeout(saveTimer); saveTimer = null;
+  if (!S) return saveChain;
+  saveChain = saveChain
+    .then(async () => Store.set('data', Lock.key ? await Lock.encrypt(S) : S))
+    .catch((e) => toast('Грешка при запис: ' + e.message));
+  return saveChain;
 }
 
 // ---------- Справки ----------
@@ -676,6 +824,29 @@ function viewSettings() {
         <select class="input" id="set-currency">${['EUR', 'BGN', 'USD', 'GBP'].map((c) => `<option ${c === st.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
       <div class="field"><span>Тема</span>${seg('theme', st.theme, [['auto', 'Автоматично'], ['light', 'Светла'], ['dark', 'Тъмна']])}</div>
     </div>
+    <div class="card"><h2>Вход с парола</h2>
+      ${Lock.key ? `<p class="small muted" style="margin-top:0">✅ Включен. Данните на това устройство са криптирани.</p>
+        <label class="field"><span>Заключвай при излизане от приложението след</span>
+          <select class="input" id="set-lockmin">${[[0, 'веднага'], [1, '1 минута'], [5, '5 минути'], [15, '15 минути'], [60, '1 час']].map(([v, l]) => `<option value="${v}" ${v === (st.lockMin ?? 5) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <div class="row wrap" style="gap:8px;margin-top:12px">
+          <button class="btn primary" data-action="lock-now">🔒 Заключи сега</button>
+          <button class="btn" data-action="auth-change">Смени паролата</button>
+          <button class="btn danger" data-action="auth-off">Изключи</button>
+        </div>`
+      : `<p class="small muted" style="margin-top:0">Изключен. Приложението се отваря без парола.</p>
+        <button class="btn primary" data-action="auth-on">Включи вход с потребител и парола</button>`}
+    </div>
+    <div class="card"><h2>Синхронизация (телефон ↔ компютър)</h2>
+      ${!Lock.key ? `<p class="small muted" style="margin-top:0">Първо включи <b>вход с парола</b> по-горе — данните се качват в GitHub криптирани с нея.</p>`
+      : Sync.on ? `<p class="small muted" style="margin-top:0">✅ Свързано с GitHub. ${Sync.lastOk ? `Последна синхронизация: ${new Date(Sync.lastOk).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' })}.` : ''}${Sync.dirty ? ' Има промени за качване…' : ''}</p>
+          ${Sync.status ? `<div class="warnbox" style="margin-top:6px">⚠️ ${esc(Sync.status)}</div>` : ''}
+          <div class="row wrap" style="gap:8px;margin-top:12px">
+            <button class="btn primary" data-action="sync-now">🔄 Синхронизирай сега</button>
+            <button class="btn danger" data-action="sync-off">Прекъсни</button>
+          </div>`
+      : `<p class="small muted" style="margin-top:0">Изключена. Данните са само на това устройство.</p>
+          <button class="btn primary" data-action="sync-connect">Свържи с GitHub</button>`}
+    </div>
     <div class="card"><h2>Данни и резервни копия</h2>
       <p class="small muted" style="margin-top:0">Данните се пазят само на това устройство, в браузъра. Последно копие: <b>${lb ? `${lb.getDate()} ${MONTHS[lb.getMonth()]} ${lb.getFullYear()}` : 'никога'}</b>.</p>
       <div class="row wrap" style="gap:8px">
@@ -684,10 +855,10 @@ function viewSettings() {
         <button class="btn" data-action="export-csv">Експорт в CSV (Excel)</button>
       </div>
       <input type="file" id="restore-file" accept=".json,application/json" hidden>
-      <p class="hint">Пази резервните копия в Files / iCloud Drive или на компютъра. Със същия файл можеш да пренесеш данните на друго устройство.</p>
+      <p class="hint">Пази резервните копия в Files / iCloud Drive или на компютъра. Със същия файл можеш да пренесеш данните на друго устройство.${Lock.key ? ' Резервното копие не е защитено с паролата — пази го на сигурно място.' : ''}</p>
       <button class="btn danger" data-action="wipe" style="margin-top:8px;padding-left:0">Изтрий всички данни</button>
     </div>
-    <p class="hint" style="text-align:center">Семеен бюджет · версия 1.0</p>`;
+    <p class="hint" style="text-align:center">Семеен бюджет · версия 1.1</p>`;
 }
 
 function viewCategories() {
@@ -1225,12 +1396,24 @@ document.addEventListener('click', (e) => {
       for (const b of Object.values(S.balances || {})) delete b[a.id];
       save(); render(); break;
     }
+    case 'auth-on': F = { form: 'auth', mode: 'on' }; renderAuth(); break;
+    case 'auth-change': F = { form: 'auth', mode: 'change' }; renderAuth(); break;
+    case 'auth-off': F = { form: 'auth', mode: 'off' }; renderAuth(); break;
+    case 'auth-save': saveAuth(); break;
+    case 'lock-now': lockNow(); break;
+    case 'sync-connect': F = { form: 'sync' }; renderSync(); break;
+    case 'sync-save': saveSync(); break;
+    case 'sync-now': Sync.pull(true); break;
+    case 'sync-off':
+      if (confirm('Да прекъсна ли синхронизацията на това устройство? Данните тук остават, а файлът в GitHub не се изтрива.')) { Sync.disconnect().then(() => { render(); toast('Синхронизацията е прекъсната'); }); }
+      break;
     case 'backup': backup(); break;
     case 'restore': $('#restore-file').click(); break;
     case 'export-csv': exportCsv(); break;
     case 'wipe':
       if (confirm('Всички записи, категории и фондове ще бъдат изтрити безвъзвратно от това устройство. Направи резервно копие преди това. Да продължа ли?') && confirm('Сигурен/сигурна ли си? Това не може да се отмени.')) {
-        S = defaultData(); save(); applyTheme(); location.hash = '#/'; render(); toast('Данните са изтрити');
+        // Изтриването е само на това устройство: първо прекъсваме синхронизацията, за да не се изтрият данните и в GitHub.
+        Sync.disconnect().then(() => { S = defaultData(); save(); applyTheme(); location.hash = '#/'; render(); toast('Данните са изтрити от това устройство'); });
       }
       break;
   }
@@ -1255,6 +1438,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'set-startday') { S.settings.monthStartDay = Number(t.value); UI.offset = 0; save(); render(); return; }
+  if (t.id === 'set-lockmin') { S.settings.lockMin = Number(t.value); save(); toast('Запазено'); return; }
   if (t.id === 'set-currency') { S.settings.currency = t.value; save(); render(); return; }
   if (t.id === 'restore-file' && t.files[0]) { restoreFile(t.files[0]); t.value = ''; return; }
   if (t.dataset.change === 'rule-cat') { S.rules[t.dataset.key] = t.value; save(); toast('Запазено'); return; }
@@ -1267,24 +1451,190 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('#sheet-root').innerHTML) closeSheet();
   if (e.key === 'Enter' && F && e.target.tagName === 'INPUT' && e.target.type !== 'search') {
     e.preventDefault();
-    if (F.form === 'entry') saveEntry(false); else if (F.form === 'bal') saveBalances(); else if (F.form === 'op') saveOp(); else if (F.form === 'cat') saveCat(); else if (F.form === 'fund') saveFund(); else if (F.form === 'tpl') saveTpl();
+    if (F.form === 'entry') saveEntry(false); else if (F.form === 'bal') saveBalances(); else if (F.form === 'op') saveOp(); else if (F.form === 'cat') saveCat(); else if (F.form === 'fund') saveFund(); else if (F.form === 'tpl') saveTpl(); else if (F.form === 'auth') saveAuth(); else if (F.form === 'sync') saveSync();
   }
   if (e.key === 'Enter' && e.target.id === 'rule-name') $('[data-action="add-rule"]').click();
 });
 
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
 
+// ---------- Екран за вход и автоматично заключване ----------
+function showLogin(rec) {
+  document.body.classList.add('locked');
+  const box = document.createElement('div');
+  box.id = 'lock';
+  box.innerHTML = `<div class="lock-card card">
+      <img src="icons/icon-180.png" alt="" class="lock-logo">
+      <h1>Семеен бюджет</h1>
+      <form id="login-form" autocomplete="on">
+        <label class="field"><span>Потребител</span><input class="input" id="l-user" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+        <label class="field"><span>Парола</span><input class="input" id="l-pass" name="password" type="password" autocomplete="current-password" required></label>
+        <p class="lock-err" id="l-err" role="alert"></p>
+        <button class="btn primary block" type="submit" id="l-go">Вход</button>
+      </form>
+      <button class="link-btn small" type="button" id="l-forgot" style="margin-top:14px">Забравена парола?</button>
+    </div>`;
+  document.body.appendChild(box);
+  setTimeout(() => $('#l-user')?.focus(), 50);
+  return new Promise((resolve) => {
+    $('#login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('#l-go'); btn.disabled = true; btn.textContent = 'Проверка…'; $('#l-err').textContent = '';
+      const r = await Lock.check(rec, $('#l-user').value, $('#l-pass').value);
+      if (!r) {
+        await new Promise((ok) => setTimeout(ok, 600));
+        btn.disabled = false; btn.textContent = 'Вход';
+        $('#l-err').textContent = 'Грешен потребител или парола.'; $('#l-pass').value = ''; $('#l-pass').focus();
+        return;
+      }
+      Lock.key = r.key; Lock.salt = Lock.unb64(rec.kdf.salt); Lock.iter = rec.kdf.iter;
+      box.remove(); document.body.classList.remove('locked');
+      resolve(r.data);
+    });
+    $('#l-forgot').addEventListener('click', async () => {
+      alert('Паролата не може да бъде възстановена: данните на това устройство са криптирани с нея.\n\nАко имаш резервно копие (JSON файл), можеш да изтриеш данните тук и да го възстановиш от Настройки → „Възстанови от копие“.');
+      if (confirm('Да изтрия ли ВСИЧКИ данни на това устройство и да започна отначало?') && confirm('Сигурен/сигурна ли си? Това не може да се отмени.')) {
+        await Store.set('data', null); location.reload();
+      }
+    });
+  });
+}
+async function lockNow() {
+  if (!Lock.key) return;
+  await flushSave();
+  location.reload();
+}
+document.addEventListener('visibilitychange', () => {
+  if (!Lock.key) return;
+  if (document.visibilityState === 'hidden') { Lock.hiddenAt = Date.now(); flushSave(); if (Sync.dirty) Sync.push(); return; }
+  const min = S?.settings?.lockMin ?? 5;
+  if (Lock.hiddenAt && Date.now() - Lock.hiddenAt >= min * 60000) lockNow();
+  else Sync.pull();
+});
+window.addEventListener('online', () => { if (Sync.dirty) Sync.push(); });
+setInterval(() => { if (document.visibilityState === 'visible') Sync.pull(); }, 120000);
+
+function renderSync() {
+  openSheet(`${sheetHead('Синхронизация с GitHub')}
+    <p class="small" style="margin-top:0">Данните се пазят в скрит файл (Gist) в твоя GitHub акаунт, <b>криптирани с паролата ти</b>. Така телефонът и компютърът виждат едни и същи данни.</p>
+    <ol class="small" style="padding-left:18px;line-height:1.5">
+      <li>Отвори <a href="https://github.com/settings/tokens/new?scopes=gist&description=Semeen%20budjet" target="_blank" rel="noopener">github.com → нов токен</a> (влез в GitHub, ако те пита).</li>
+      <li>Expiration: избери <b>No expiration</b> (или дата, след която ще правиш нов).</li>
+      <li>Отметката <b>gist</b> вече е сложена — не слагай други. Натисни <b>Generate token</b>.</li>
+      <li>Копирай токена (започва с <code>ghp_</code>) и го постави тук.</li>
+    </ol>
+    <label class="field"><span>GitHub токен</span><input class="input" id="s-token" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="ghp_…"></label>
+    <p class="hint">Използвай същия токен на телефона и на компютъра. Пази го като парола.</p>
+    <label class="field"><span>Потребител (за входа в приложението)</span><input class="input" id="s-user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+    <label class="field"><span>Парола (за входа в приложението)</span><input class="input" id="s-pass" type="password" autocomplete="current-password"></label>
+    <p class="hint">На всички устройства използвай едни и същи потребител и парола.</p>
+    <p class="lock-err" id="s-err"></p>
+    <button class="btn primary block" data-action="sync-save">Свържи</button>`);
+  setTimeout(() => $('#s-token')?.focus(), 50);
+}
+async function saveSync() {
+  const err = (t) => { $('#s-err').textContent = t; btn.disabled = false; btn.textContent = 'Свържи'; };
+  const btn = $('[data-action="sync-save"]');
+  const token = $('#s-token').value.trim(), user = $('#s-user').value.trim(), pass = $('#s-pass').value;
+  if (!token) return err('Постави токена от GitHub.');
+  if (!user || !pass) return err('Въведи потребител и парола.');
+  btn.disabled = true; btn.textContent = 'Свързване…';
+  await flushSave();
+  const local = await Store.get('data');
+  if (!local?.enc || !(await Lock.check(local, user, pass))) return err('Грешен потребител или парола.');
+  const oldToken = Sync.token; Sync.token = token;
+  try {
+    const gistId = await Sync.findGist();
+    if (gistId) {
+      const rec = await Sync.readGist(gistId);
+      const r = await Lock.check(rec, user, pass);
+      if (!r) { Sync.token = oldToken; return err('Данните в GitHub са записани с друг потребител или парола.'); }
+      const n = r.data.transactions?.length || 0, m = S.transactions.length;
+      const when = rec.ts ? new Date(rec.ts).toLocaleString('bg-BG') : '?';
+      if (confirm(`В GitHub има данни: ${n} записа (последна промяна ${when}).\n\nOK — зареди ги на това устройство (данните тук — ${m} записа — ще бъдат заменени)\nОтказ — други варианти`)) {
+        Lock.key = r.key; Lock.salt = Lock.unb64(rec.kdf.salt); Lock.iter = rec.kdf.iter;
+        S = normalizeData(r.data);
+        Sync.cfg = { gistId, baseTs: rec.ts || 0 };
+        await flushSave();
+      } else if (confirm(`Да запиша ли данните от ТОВА устройство (${m} записа) в GitHub? Данните там (${n} записа) ще бъдат заменени.`)) {
+        Sync.cfg = { gistId, baseTs: rec.ts || 0 };
+        S.updatedAt = Math.max(Date.now(), (rec.ts || 0) + 1);
+        await flushSave();
+      } else { Sync.token = oldToken; return err('Отказано — нищо не е променено.'); }
+    } else {
+      S.updatedAt = Math.max(Date.now(), S.updatedAt || 0);
+      await flushSave();
+      const rec = await Sync.record();
+      const g = await Sync.api('/gists', { method: 'POST', body: JSON.stringify({ description: 'Семеен бюджет — криптирани данни', public: false, files: { [GIST_FILE]: { content: JSON.stringify(rec) } } }) });
+      Sync.cfg = { gistId: g.id, baseTs: rec.ts };
+    }
+    await Sync.saveCfg();
+    Sync.setStatus('');
+    if (Sync.dirty) await Sync.push();
+    closeSheet(); applyTheme(); render(); toast('Синхронизацията е включена ✓');
+  } catch (e) { Sync.token = oldToken; err(e.message); }
+}
+window.addEventListener('pagehide', () => { if (saveTimer) flushSave(); });
+
+function renderAuth() {
+  const m = F.mode;
+  const title = m === 'on' ? 'Вход с парола' : m === 'change' ? 'Смяна на паролата' : 'Изключване на входа';
+  const inp = (id, label, type, ac) => `<label class="field"><span>${label}</span><input class="input" id="${id}" type="${type}" autocomplete="${ac}" ${type === 'text' ? 'autocapitalize="none" autocorrect="off" spellcheck="false"' : ''}></label>`;
+  openSheet(`${sheetHead(title)}
+    ${m === 'on' ? `<p class="small muted" style="margin-top:0">Приложението ще иска потребител и парола при всяко отваряне. Данните на устройството се криптират с паролата.</p>` : ''}
+    ${inp('a-user', 'Потребител', 'text', 'username')}
+    ${m === 'on' ? '' : inp('a-old', 'Текуща парола', 'password', 'current-password')}
+    ${m === 'off' ? '' : inp('a-pass', m === 'on' ? 'Парола (поне 6 знака)' : 'Нова парола (поне 6 знака)', 'password', 'new-password') + inp('a-pass2', 'Повтори паролата', 'password', 'new-password')}
+    ${m === 'off' ? '' : `<div class="warnbox">Запомни паролата! Ако я забравиш, данните на устройството не могат да бъдат отключени. Остават само резервните копия.</div>`}
+    <p class="lock-err" id="a-err"></p>
+    <button class="btn ${m === 'off' ? 'danger' : 'primary'} block" data-action="auth-save" style="margin-top:8px">${m === 'on' ? 'Включи' : m === 'change' ? 'Смени паролата' : 'Изключи входа'}</button>`);
+  setTimeout(() => $('#a-user')?.focus(), 50);
+}
+async function saveAuth() {
+  const m = F.mode, err = (t) => { $('#a-err').textContent = t; };
+  const user = $('#a-user').value.trim();
+  if (!user) return err('Въведи потребител.');
+  if (m !== 'on') {
+    await flushSave();
+    const rec = await Store.get('data');
+    if (!rec?.enc || !(await Lock.check(rec, user, $('#a-old').value))) return err('Грешен потребител или текуща парола.');
+  }
+  if (m === 'off') {
+    if (Sync.cfg && !confirm('Синхронизацията с GitHub изисква парола и ще бъде прекъсната на това устройство. Продължаваме ли?')) return;
+    await Sync.disconnect();
+    Lock.key = null; Lock.salt = null;
+    await flushSave(); closeSheet(); render(); toast('Входът с парола е изключен');
+    return;
+  }
+  const p1 = $('#a-pass').value, p2 = $('#a-pass2').value;
+  if (p1.length < 6) return err('Паролата трябва да е поне 6 знака.');
+  if (p1 !== p2) return err('Двете пароли не съвпадат.');
+  const btn = $('[data-action="auth-save"]'); btn.disabled = true;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  Lock.key = await Lock.derive(user, p1, salt, Lock.iter); Lock.salt = salt;
+  if (S.settings.lockMin == null) S.settings.lockMin = 5;
+  if (Sync.cfg) { await Sync.saveCfg(); save(); } // качва данните, криптирани с новата парола
+  await flushSave();
+  closeSheet(); render(); toast(m === 'on' ? 'Входът с парола е включен ✓' : 'Паролата е сменена ✓');
+}
+
 // ---------- Старт ----------
 (async function init() {
   try { await Store.open(); } catch (e) { console.warn('IndexedDB недостъпна, ползвам localStorage', e); Store.db = null; }
   let data = null;
   try { data = await Store.get('data'); } catch {}
+  if (data && data.enc) {
+    if (!window.crypto?.subtle) { document.body.innerHTML = '<p style="padding:24px">Отвори приложението през https адреса му.</p>'; return; }
+    data = await showLogin(data);
+  }
   if (data && data.version) {
     const base = defaultData();
     S = { ...base, ...data, settings: { ...base.settings, ...data.settings } };
   } else { S = defaultData(); save(); }
   applyTheme();
   render();
+  await Sync.load();
+  Sync.pull();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

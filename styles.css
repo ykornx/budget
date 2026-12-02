@@ -255,3 +255,12 @@ table.simple td.num, table.simple th.num { text-align: right; }
 .chev { color: var(--muted); }
 .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .warnbox { background: var(--surface-2); border-left: 4px solid var(--warn); padding: 10px 12px; border-radius: 8px; font-size: 14px; margin-top: 12px; }
+
+/* Вход с парола */
+body.locked #app, body.locked #sheet-root { display: none; }
+#lock { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) 16px 24px; background: var(--bg); }
+.lock-card { width: 100%; max-width: 360px; text-align: center; padding: 24px 20px; }
+.lock-card form { text-align: left; }
+.lock-card h1 { margin: 10px 0 4px; }
+.lock-logo { width: 64px; height: 64px; border-radius: 16px; }
+.lock-err { color: var(--danger); font-size: 14px; min-height: 1.2em; margin: 10px 0 6px; }
