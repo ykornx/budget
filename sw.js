@@ -1,5 +1,5 @@
 // Офлайн кеш на приложението. При промяна на файловете — увеличете версията.
-const CACHE = 'budget-v6';
+const CACHE = 'budget-v9';
 const FILES = [
   './',
   './index.html',
@@ -27,8 +27,9 @@ self.addEventListener('activate', (e) => {
 // Първо мрежата (за да идват обновления), при липса на връзка — кешът.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  // cache: 'no-cache' — винаги питай сървъра дали файлът е нов (иначе браузърът държи старата версия до 10 мин.)
   e.respondWith(
-    fetch(e.request)
+    fetch(new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }))
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();

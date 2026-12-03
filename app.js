@@ -311,6 +311,8 @@ function summary(r) {
     if (t.type === 'income') income += t.amount; else expense += t.amount;
     for (const p of parts(t)) {
       byCat[p.categoryId] = (byCat[p.categoryId] || 0) + p.amount;
+      const linked = t.type === 'expense' && cat(p.categoryId)?.fundId;
+      if (linked) byFund[linked] = (byFund[linked] || 0) + p.amount; // разход, който пълни фонд (само за показване)
       const tp = topId(p.categoryId);
       byTop[tp] = (byTop[tp] || 0) + p.amount;
     }
@@ -332,8 +334,44 @@ function avgMonthlyExpense(n = 6) {
   return vals.reduce((a, b) => a + b, 0) / vals.length;
 }
 
+// Всички движения на фонда (без подфондовете): операциите му + разходите в категории, свързани с него (напр. „Касичка“).
+function fundEvents(f) {
+  const ev = S.fundOps.filter((o) => o.fundId === f.id).map((o) => ({ ...o }));
+  for (const t of S.transactions) {
+    if (t.type !== 'expense') continue;
+    for (const p of parts(t)) {
+      if (p.amount && cat(p.categoryId)?.fundId === f.id) ev.push({ id: t.id, tx: true, fundId: f.id, type: 'deposit', amount: p.amount, date: t.date, ts: t.ts || 0, note: [catName(p.categoryId), t.merchant || t.note].filter(Boolean).join(' · ') });
+    }
+  }
+  return ev.sort(byDateAsc);
+}
+// Стойност на фонда (с подфондовете) само по движенията, за които pred(движение) е вярно.
+function fundValue(f, pred = () => true) {
+  let contributed = 0, value = null;
+  for (const o of fundEvents(f)) {
+    if (!pred(o)) continue;
+    if (o.type === 'deposit' || o.type === 'opening') { contributed += o.amount; if (value !== null) value += o.amount; }
+    else if (o.type === 'withdraw') { contributed -= o.amount; if (value !== null) value -= o.amount; }
+    else if (o.type === 'value') value = o.amount;
+  }
+  let v = value === null ? contributed : value;
+  for (const c of subFundsOf(f.id, true)) v += fundValue(c, pred);
+  return round2(v);
+}
+// За периода: начално салдо, добавка (вноски − тегления) и наличност в края.
+function fundMonth(f, r) {
+  const start = fundValue(f, (o) => o.date < r.start || (o.type === 'opening' && o.date < r.end));
+  const end = fundValue(f, (o) => o.date < r.end);
+  let add = 0;
+  for (const x of [f, ...subFundsOf(f.id, true)]) for (const o of fundEvents(x)) {
+    if (!inR(o.date, r)) continue;
+    if (o.type === 'deposit') add += o.amount; else if (o.type === 'withdraw') add -= o.amount;
+  }
+  return { start, add: round2(add), end };
+}
+
 function fundStats(f) {
-  const ops = S.fundOps.filter((o) => o.fundId === f.id).sort(byDateAsc);
+  const ops = fundEvents(f);
   let contributed = 0, value = null;
   for (const o of ops) {
     if (o.type === 'deposit' || o.type === 'opening') { contributed += o.amount; if (value !== null) value += o.amount; }
@@ -352,6 +390,110 @@ function fundStats(f) {
   if (f.target) target = f.target;
   else if (f.kind === 'emergency' && f.targetMonths) target = round2(f.targetMonths * avgMonthlyExpense());
   return { contributed, current, gain: round2(current - contributed), target, hasValue, ops: allOps };
+}
+
+// ---------- Повтарящи се сметки ----------
+// S.recurring = [{ id, name, categoryId, amount|null }]; S.recurringLast = началото на последния месец, за който са създадени.
+function periodOf(dateStr) {
+  for (let off = -60; off <= 60; off++) { const r = periodRange(off); if (inR(dateStr, r)) return r; }
+  return periodRange(0);
+}
+// Еднократно при първото пускане на тази версия: сметките с записи в декември 2026 в категория „Сметки“ стават повтарящи се.
+function initRecurring() {
+  if (Array.isArray(S.recurring)) return false;
+  S.recurring = [];
+  const dec = periodOf('2026-12-15');
+  S.recurringLast = dec.start;
+  const bills = S.categories.find((c) => c.type === 'expense' && !c.parentId && c.name === 'Сметки');
+  if (bills) {
+    const seen = new Set();
+    for (const t of [...S.transactions].sort(byDateAsc)) {
+      if (t.type !== 'expense' || !inR(t.date, dec) || topId(t.categoryId) !== bills.id) continue;
+      const name = (t.merchant || t.note || catName(t.categoryId)).trim();
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      S.recurring.push({ id: uid(), name, categoryId: t.categoryId, amount: null });
+    }
+  }
+  return true;
+}
+// Еднократно: разходна категория „Касичка“, свързана с фонда „Касичка“; досегашните вноски в касичката стават разходи в нея.
+function migrateKasichka() {
+  S.migr = S.migr || {};
+  if (S.migr.kasichka) return false;
+  S.migr.kasichka = true;
+  const f = S.funds.find((x) => !x.parentId && x.name.trim().toLowerCase() === 'касичка');
+  if (!f || S.categories.some((c) => c.fundId === f.id)) return true;
+  const c = { id: uid(), type: 'expense', name: 'Касичка', icon: '🐷', color: f.color || '#db2777', limit: null, expected: null, archived: false, parentId: null, fundId: f.id };
+  const other = S.categories.findIndex((x) => x.type === 'expense' && !x.parentId && x.name === 'Други');
+  if (other >= 0) S.categories.splice(other, 0, c);
+  else { let i = -1; S.categories.forEach((x, k) => { if (x.type === 'expense') i = k; }); S.categories.splice(i + 1, 0, c); }
+  const deps = S.fundOps.filter((o) => o.fundId === f.id && o.type === 'deposit');
+  for (const o of deps) S.transactions.push({ id: o.id, ts: o.ts || Date.now(), type: 'expense', amount: o.amount, categoryId: c.id, splits: null, date: o.date, merchant: o.note || '', note: '' });
+  S.fundOps = S.fundOps.filter((o) => !deps.includes(o));
+  return true;
+}
+
+// Създава записите (без сума или с фиксираната сума) за всеки започнал месец след S.recurringLast.
+function ensureRecurring() {
+  if (!S || !Array.isArray(S.recurring)) return;
+  const cur = periodRange(0);
+  if (S.recurringLast && S.recurringLast >= cur.start) return;
+  // Без сметки (или без отметка) само местим отметката — иначе по-късно добавена сметка би запълнила минали месеци.
+  if (!S.recurringLast || !S.recurring.length) { S.recurringLast = cur.start; save(); return; }
+  let added = 0;
+  for (let off = -36; off <= 0; off++) {
+    const r = periodRange(off);
+    if (r.start <= S.recurringLast) continue;
+    for (const b of S.recurring) added += addRecurringTx(b, r) ? 1 : 0;
+    S.recurringLast = r.start;
+  }
+  save(); render();
+  if (added) toast(`Добавени са ${added} повтарящи се сметки за месеца`);
+}
+function addRecurringTx(b, r) {
+  const id = `rec-${b.id}-${r.start}`;
+  if (S.transactions.some((t) => t.id === id)) return false;
+  S.transactions.push({ id, ts: Date.now(), type: 'expense', amount: b.amount || 0, categoryId: b.categoryId, splits: null, date: r.start, merchant: b.name, note: '', recurringId: b.id });
+  return true;
+}
+
+function viewRecurring() {
+  const list = S.recurring || [];
+  return `<div class="header"><a href="#/settings" class="link-btn" style="text-decoration:none">‹ Настройки</a></div><h1>Повтарящи се сметки</h1>
+    <p class="muted small">В началото на всеки месец тези сметки се добавят сами в Записи и в Таблицата — без сума (или с фиксираната сума). Когато платиш, отвори записа и въведи сумата.</p>
+    ${list.length ? `<div class="card" style="padding:4px 14px"><ul class="list">${list.map((b) => { const c = cat(b.categoryId) || { icon: '❔', color: '#475569' }; return `<li class="item" data-action="edit-rec" data-id="${b.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(b.name)}</div><div class="s">${esc(catName(b.categoryId))}</div></div>${b.amount ? `<span class="num">${money(b.amount)}</span>` : '<span class="nosum">без сума</span>'}</li>`; }).join('')}</ul></div>` : empty('🔁', 'Няма повтарящи се сметки.')}
+    <button class="btn primary block" data-action="new-rec" style="margin-top:12px">＋ Нова повтаряща се сметка</button>
+    ${S.recurringLast ? `<p class="hint">Последно добавени за месеца, започващ на ${esc(S.recurringLast.split('-').reverse().join('.'))}.</p>` : ''}`;
+}
+function openRec(id) {
+  const b = id ? (S.recurring || []).find((x) => x.id === id) : null;
+  const bills = S.categories.find((c) => c.type === 'expense' && !c.parentId && c.name === 'Сметки');
+  F = { form: 'rec', id: b?.id || null };
+  openSheet(`${sheetHead(b ? 'Повтаряща се сметка' : 'Нова повтаряща се сметка')}
+    <label class="field"><span>Име (напр. ток, интернет)</span><input class="input" id="r-name" value="${esc(b?.name || '')}" autocomplete="off"></label>
+    <label class="field"><span>Категория</span>${catSelect('expense', b?.categoryId || bills?.id || '', 'id="r-cat"')}</label>
+    <label class="field"><span>Фиксирана сума (по желание)</span><input class="input num" id="r-amount" inputmode="decimal" placeholder="празно = без сума" value="${esc(b?.amount ? fmtInput(b.amount) : '')}"></label>
+    <p class="hint">Остави сумата празна за сметки, които са различни всеки месец (ток, вода). Промяната важи за следващите месеци.</p>
+    <div class="sheet-actions">${b ? '<button class="btn danger" data-action="del-rec">Изтрий</button>' : ''}<button class="btn primary" data-action="save-rec">Запази</button></div>`);
+  if (!b) setTimeout(() => $('#r-name')?.focus(), 60);
+}
+function saveRec() {
+  const name = $('#r-name').value.trim(), categoryId = $('#r-cat').value, raw = $('#r-amount').value.trim();
+  const amount = raw ? parseAmt(raw) : null;
+  if (!name) { toast('Въведи име'); return; }
+  if (!categoryId) { toast('Избери категория'); return; }
+  if (raw && !(amount > 0)) { toast('Невалидна сума'); return; }
+  S.recurring = S.recurring || [];
+  if (F.id) Object.assign(S.recurring.find((x) => x.id === F.id), { name, categoryId, amount });
+  else {
+    const b = { id: uid(), name, categoryId, amount };
+    S.recurring.push(b);
+    const cur = periodRange(0);
+    if (!S.recurringLast) S.recurringLast = cur.start;
+    if (S.recurringLast >= cur.start && confirm(`Да добавя ли „${name}“ и за текущия месец (${cur.label})?`)) addRecurringTx(b, cur);
+  }
+  save(); closeSheet(); render(); toast('Запазено ✓');
 }
 
 // ---------- Наличности (ръчно въведени в началото на месеца) ----------
@@ -476,7 +618,7 @@ function recordRow(x) {
   const sub = [split ? names : x.merchant ? catName(ps[0].categoryId) : '', x.note].filter(Boolean).join(' · ');
   return `<li class="item" data-action="edit-entry" data-id="${x.id}">${split ? badge('🧾', '#475569') : badge(c.icon, c.color)}
     <div class="grow"><div class="t">${esc(title)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</div>
-    <div class="num ${x.type === 'income' ? 'pos' : 'neg'}">${x.type === 'income' ? '+' : '−'}${money(x.amount)}</div></li>`;
+    ${x.amount ? `<div class="num ${x.type === 'income' ? 'pos' : 'neg'}">${x.type === 'income' ? '+' : '−'}${money(x.amount)}</div>` : '<div class="nosum">без сума</div>'}</li>`;
 }
 function dayLabel(s) {
   if (s === today()) return 'Днес';
@@ -663,7 +805,7 @@ function viewTable() {
       const x = (cells[c.id] || [])[i];
       if (x) {
         const label = x.t.merchant || x.t.note || '';
-        return `<td class="xc" data-action="edit-entry" data-id="${x.t.id}" title="${esc(dayLabel(x.t.date))}${label ? ' · ' + esc(label) : ''}"><span class="xd">${x.split ? '🧾 ' : ''}${esc(label)}</span><span class="num">${money(x.amount)}</span></td>`;
+        return `<td class="xc" data-action="edit-entry" data-id="${x.t.id}" title="${esc(dayLabel(x.t.date))}${label ? ' · ' + esc(label) : ''}"><span class="xd">${x.split ? '🧾 ' : ''}${esc(label)}</span>${x.amount ? `<span class="num">${money(x.amount)}</span>` : '<span class="nosum">—</span>'}</td>`;
       }
       if (i === (cells[c.id] || []).length) return `<td class="xc xadd" data-action="table-add" data-cat="${c.id}" aria-label="Нов разход в ${esc(catName(c.id))}">＋</td>`;
       return '<td class="xc xe"></td>';
@@ -677,14 +819,14 @@ function viewTable() {
   const b = balancesFor(r);
   const bt = balTotal(b);
   const line = (l, v, attrs = '', cls = '') => `<div class="xrow ${cls}" ${attrs}><span>${l}</span><span class="num">${v}</span></div>`;
-  const incHtml = inc.map((t) => line(`${esc(cat(t.categoryId)?.icon || '')} ${esc(catName(t.categoryId))}${t.merchant || t.note ? ` <span class="muted">· ${esc(t.merchant || t.note)}</span>` : ''}`, money(t.amount), `data-action="edit-entry" data-id="${t.id}"`, 'click')).join('');
-  // По един ред за фонд: нетна сума за месеца и брой движения
-  const byF = {};
-  for (const o of ops) { const g = (byF[o.fundId] = byF[o.fundId] || { n: 0, sum: 0 }); g.n++; g.sum += o.type === 'withdraw' ? -o.amount : o.amount; }
-  const opsHtml = orderedFunds(true).filter((f) => byF[f.id]).map((f) => {
-    const g = byF[f.id];
-    return line(`${esc(f.icon)} ${esc(fundName(f.id))}${g.n > 1 ? ` <span class="muted">· ${g.n} движения</span>` : ''}`, (g.sum < 0 ? '−' : '') + money(Math.abs(round2(g.sum))), `data-action="goto" data-href="#/fund/${f.id}"`, 'click');
-  }).join('');
+  const incHtml = inc.map((t) => line(`${esc(cat(t.categoryId)?.icon || '')} ${esc(catName(t.categoryId))}${t.merchant || t.note ? ` <span class="muted">· ${esc(t.merchant || t.note)}</span>` : ''}`, t.amount ? money(t.amount) : 'без сума', `data-action="edit-entry" data-id="${t.id}"`, 'click')).join('');
+  // Фондове: начално салдо, добавка през месеца и наличност в края — за всеки фонд (подфондовете с отстъп)
+  const fRows = orderedFunds(true).map((f) => ({ f, m: fundMonth(f, r) })).filter(({ f, m }) => !f.archived || m.start || m.add || m.end);
+  const fTot = fRows.filter(({ f }) => !f.parentId).reduce((a, { m }) => ({ start: a.start + m.start, add: a.add + m.add, end: a.end + m.end }), { start: 0, add: 0, end: 0 });
+  const addTxt = (v) => (v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—');
+  const fundsTable = fRows.length ? `<table class="xft"><thead><tr><th>Фонд</th><th>Нач. салдо</th><th>Добавка</th><th>Наличност</th></tr></thead><tbody>
+      ${fRows.map(({ f, m }) => `<tr data-action="goto" data-href="#/fund/${f.id}" class="${f.parentId ? 'sub' : ''}"><td>${f.parentId ? '› ' : ''}${esc(f.icon)} ${esc(f.name)}</td><td class="num">${money(m.start)}</td><td class="num sav">${addTxt(m.add)}</td><td class="num"><b>${money(m.end)}</b></td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Общо</td><td class="num">${money(round2(fTot.start))}</td><td class="num sav">${addTxt(round2(fTot.add))}</td><td class="num">${money(round2(fTot.end))}</td></tr></tfoot></table>` : '';
   const accs = (S.accounts || []).filter((a) => !a.archived || (b && b[a.id] != null));
 
   return `<div class="header"><a href="${esc(back)}" class="link-btn" style="text-decoration:none">‹ Назад</a><h1 style="margin:0">Таблица</h1><span style="width:60px"></span></div>
@@ -704,8 +846,8 @@ function viewTable() {
           <div class="xlist">${incHtml || '<p class="small muted">Няма приходи.</p>'}</div>
           ${line('Общо', money(s.income), '', 'xtot pos')}</div>
         <div class="card"><div class="row between"><h2 style="margin:0">Към фондове</h2><button class="btn sm" data-action="new-op" data-type="deposit">＋</button></div>
-          <div class="xlist">${opsHtml || '<p class="small muted">Няма вноски.</p>'}</div>
-          ${line('Общо', money(s.savings), '', 'xtot sav')}</div>
+          <div class="xlist">${fundsTable || '<p class="small muted">Няма фондове.</p>'}</div>
+          <p class="hint" style="margin-bottom:0">Добавка = вноските през месеца (вкл. разходите в „Касичка“) минус тегленията. Наличността е към края на месеца.</p></div>
         <div class="card"><div class="row between"><h2 style="margin:0">Наличност в началото</h2><button class="btn sm" data-action="edit-balances">${b ? 'Промени' : 'Въведи'}</button></div>
           <div class="xlist">${b ? accs.map((a) => line(`${esc(a.icon)} ${esc(a.name)}`, b[a.id] != null ? money(b[a.id]) : '—')).join('') : '<p class="small muted">Не са въведени.</p>'}</div>
           ${b ? line('Общо', money(bt), '', 'xtot') : ''}</div>
@@ -888,7 +1030,7 @@ function viewFund(id) {
     <div class="card"><h2>История</h2>${ops.length ? `<ul class="list">${ops.map((o) => {
       const [l, cls, sg] = OPL[o.type];
       const d = parseD(o.date);
-      return `<li class="item" data-action="edit-op" data-id="${o.id}"><div class="grow"><div class="t">${l}${o.fundId !== f.id ? ` · ${esc(fund(o.fundId)?.name || '?')}` : ''}</div><div class="s">${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}${o.note ? ' · ' + esc(o.note) : ''}</div></div><div class="num ${cls}">${sg}${money(o.amount)}</div></li>`;
+      return `<li class="item" data-action="${o.tx ? 'edit-entry' : 'edit-op'}" data-id="${o.id}"><div class="grow"><div class="t">${l}${o.tx ? ' (от бюджета)' : ''}${o.fundId !== f.id ? ` · ${esc(fund(o.fundId)?.name || '?')}` : ''}</div><div class="s">${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}${o.note ? ' · ' + esc(o.note) : ''}</div></div><div class="num ${cls}">${sg}${money(o.amount)}</div></li>`;
     }).join('')}</ul>` : empty('🕘', 'Още няма движения.')}</div>`;
 }
 
@@ -901,6 +1043,7 @@ function viewSettings() {
       <li class="item" data-action="goto" data-href="#/settings/categories">${badge('🗂️', '#0f766e')}<div class="grow"><div class="t">Категории</div><div class="s">Добавяне, промяна, лимити, архив</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/accounts">${badge('💵', '#15803d')}<div class="grow"><div class="t">Сметки (наличности)</div><div class="s">${esc((S.accounts || []).filter((a) => !a.archived).map((a) => a.name).join(', ') || 'няма')}</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/funds">${badge('🏦', '#1d4ed8')}<div class="grow"><div class="t">Фондове</div><div class="s">Авариен фонд, инвестиции, цели</div></div><span class="chev">›</span></li>
+      <li class="item" data-action="goto" data-href="#/settings/recurring">${badge('🔁', '#dc2626')}<div class="grow"><div class="t">Повтарящи се сметки</div><div class="s">${(S.recurring || []).length} сметки, добавят се всеки месец</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/templates">${badge('⚡', '#ca8a04')}<div class="grow"><div class="t">Шаблони за бързо въвеждане</div><div class="s">${S.templates.length} шаблона</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/rules">${badge('🏪', '#7c3aed')}<div class="grow"><div class="t">Търговци и категории</div><div class="s">${Object.keys(S.rules).length} правила, учат се от твоя избор</div></div><span class="chev">›</span></li>
     </ul></div>
@@ -999,7 +1142,7 @@ function route() {
   else if (seg1[0] === 'fund') { tab = 'funds'; html = viewFund(seg1[1]); }
   else if (seg1[0] === 'settings') {
     tab = 'settings';
-    html = seg1[1] === 'categories' ? viewCategories() : seg1[1] === 'templates' ? viewTemplates() : seg1[1] === 'rules' ? viewRules() : seg1[1] === 'accounts' ? viewAccounts() : viewSettings();
+    html = seg1[1] === 'categories' ? viewCategories() : seg1[1] === 'templates' ? viewTemplates() : seg1[1] === 'rules' ? viewRules() : seg1[1] === 'accounts' ? viewAccounts() : seg1[1] === 'recurring' ? viewRecurring() : viewSettings();
   } else html = viewHome();
   $('#view').innerHTML = html;
   $('#view').classList.toggle('wide', tab === 'table');
@@ -1043,7 +1186,7 @@ function openEntry(id, preset = {}) {
   F = {
     form: 'entry', id: t?.id || null,
     type: t?.type || preset.type || 'expense',
-    amount: t ? fmtInput(t.amount) : '',
+    amount: t && t.amount ? fmtInput(t.amount) : '',
     categoryId: t?.categoryId || preset.categoryId || '',
     date: t?.date || preset.date || today(),
     merchant: t?.merchant || '', note: t?.note || '',
@@ -1097,8 +1240,11 @@ function renderEntry() {
 }
 function saveEntry(more) {
   syncEntry();
-  const amount = parseAmt(F.amount);
-  if (!(amount > 0)) { toast('Въведи сума'); $('#f-amount')?.focus(); return; }
+  // Празна сума е позволена: записът се пази като 0 и се показва „без сума“, за да се допълни по-късно.
+  const blank = String(F.amount ?? '').trim() === '';
+  const amount = blank ? 0 : parseAmt(F.amount);
+  if (!blank && !(amount >= 0)) { toast('Невалидна сума'); $('#f-amount')?.focus(); return; }
+  if (F.splits && !(amount > 0)) { toast('При разделяне въведи обща сума'); $('#f-amount')?.focus(); return; }
   let categoryId = F.categoryId, splits = null;
   if (F.splits) {
     const rows = F.splits.map((s) => ({ categoryId: s.categoryId, amount: parseAmt(s.amount) })).filter((s) => s.categoryId && s.amount > 0);
@@ -1168,10 +1314,10 @@ function saveOp() {
 function openCat(id, preset = {}) {
   const c = id ? cat(id) : null;
   const parent = preset.parentId && cat(preset.parentId);
-  F = { form: 'cat', id: c?.id || null, type: c?.type || parent?.type || UI.catTab, parentId: c?.parentId || preset.parentId || '', name: c?.name || '', icon: c?.icon || (UI.catTab === 'income' ? '💰' : '📦'), color: c?.color || COLORS[S.categories.length % COLORS.length], limit: fmtInput(c?.limit ?? ''), expected: fmtInput(c?.expected ?? ''), archived: !!c?.archived };
+  F = { form: 'cat', id: c?.id || null, type: c?.type || parent?.type || UI.catTab, parentId: c?.parentId || preset.parentId || '', name: c?.name || '', icon: c?.icon || (UI.catTab === 'income' ? '💰' : '📦'), color: c?.color || COLORS[S.categories.length % COLORS.length], limit: fmtInput(c?.limit ?? ''), expected: fmtInput(c?.expected ?? ''), archived: !!c?.archived, fundId: c?.fundId || '' };
   renderCat();
 }
-function syncCat() { if (!F || F.form !== 'cat') return; F.name = $('#f-name')?.value ?? F.name; F.parentId = $('#f-parent') ? $('#f-parent').value : F.parentId; F.limit = $('#f-limit')?.value ?? F.limit; F.expected = $('#f-expected')?.value ?? F.expected; }
+function syncCat() { if (!F || F.form !== 'cat') return; F.name = $('#f-name')?.value ?? F.name; F.parentId = $('#f-parent') ? $('#f-parent').value : F.parentId; F.limit = $('#f-limit')?.value ?? F.limit; F.expected = $('#f-expected')?.value ?? F.expected; F.fundId = $('#f-fundlink') ? $('#f-fundlink').value : F.fundId; }
 function renderCat() {
   const used = F.id ? S.transactions.filter((t) => parts(t).some((p) => p.categoryId === F.id)).length : 0;
   const others = orderedCats(F.type).filter((c) => c.id !== F.id && c.parentId !== F.id);
@@ -1185,7 +1331,9 @@ function renderCat() {
     <div class="field"><span>Иконка</span><div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" class="${e === F.icon ? 'on' : ''}" data-action="pick-emoji" data-v="${e}">${e}</button>`).join('')}</div></div>
     <div class="field"><span>Цвят</span><div class="color-row">${COLORS.map((c) => `<button type="button" class="${c === F.color ? 'on' : ''}" style="background:${c}" data-action="pick-color" data-v="${c}" aria-label="${c}"></button>`).join('')}</div></div>
     ${F.type === 'expense'
-      ? `<label class="field"><span>Месечен лимит (по желание)</span><input id="f-limit" class="input num" inputmode="decimal" placeholder="без лимит" value="${esc(F.limit)}"></label>`
+      ? `<label class="field"><span>Месечен лимит (по желание)</span><input id="f-limit" class="input num" inputmode="decimal" placeholder="без лимит" value="${esc(F.limit)}"></label>
+        <label class="field"><span>Парите отиват във фонд (по желание)</span><select id="f-fundlink" class="input"><option value="">— не —</option>${orderedFunds(true).filter((f) => !f.archived || f.id === F.fundId).map((f) => `<option value="${f.id}" ${f.id === F.fundId ? 'selected' : ''}>${esc(f.icon)} ${esc(fundName(f.id))}</option>`).join('')}</select></label>
+        <p class="hint">Например „Касичка“: записът е разход (излиза от бюджета), но сумата се добавя и към фонда.</p>`
       : `<label class="field"><span>Очаквана месечна сума (по желание)</span><input id="f-expected" class="input num" inputmode="decimal" placeholder="напр. заплата" value="${esc(F.expected)}"></label>`}
     <div class="sheet-actions"><button class="btn primary" data-action="save-cat">Запази</button></div>
     ${F.id ? `<div class="card" style="margin-top:18px"><h2>Архивиране и изтриване</h2>
@@ -1199,7 +1347,7 @@ function saveCat() {
   const name = F.name.trim();
   if (!name) { toast('Въведи име'); return; }
   const limit = parseAmt(F.limit), expected = parseAmt(F.expected);
-  const rec = { name, icon: F.icon, color: F.color, limit: limit > 0 ? limit : null, expected: expected > 0 ? expected : null, parentId: F.parentId || null };
+  const rec = { name, icon: F.icon, color: F.color, limit: limit > 0 ? limit : null, expected: expected > 0 ? expected : null, parentId: F.parentId || null, fundId: F.type === 'expense' && F.fundId ? F.fundId : null };
   if (F.id) Object.assign(cat(F.id), rec);
   else {
     const c = { id: uid(), type: F.type, archived: false, ...rec };
@@ -1325,7 +1473,7 @@ function restoreFile(file) {
       if (!confirm(`Копието съдържа ${d.transactions.length} записа. Текущите данни ще бъдат заменени. Продължаваме?`)) return;
       const base = defaultData();
       S = { ...base, ...d, settings: { ...base.settings, ...d.settings }, funds: d.funds || [], fundOps: d.fundOps || [], templates: d.templates || [], rules: d.rules || {} };
-      save(); applyTheme(); render(); toast('Данните са възстановени ✓');
+      initRecurring(); migrateKasichka(); save(); ensureRecurring(); applyTheme(); render(); toast('Данните са възстановени ✓');
     } catch (e) { alert('Неуспешно възстановяване: ' + e.message); }
   };
   rd.readAsText(file);
@@ -1460,6 +1608,12 @@ document.addEventListener('click', (e) => {
       save(); closeSheet(); location.hash = '#/funds'; render(); toast('Фондът е изтрит'); break;
     }
 
+    case 'new-rec': openRec(null); break;
+    case 'edit-rec': openRec(d.id); break;
+    case 'save-rec': saveRec(); break;
+    case 'del-rec':
+      if (confirm('Да изтрия ли повтарящата се сметка? Вече създадените записи остават.')) { S.recurring = S.recurring.filter((x) => x.id !== F.id); save(); closeSheet(); render(); }
+      break;
     case 'new-tpl': openTpl(null); break;
     case 'edit-tpl': openTpl(d.id); break;
     case 'tpl-type': syncTpl(); if (F.type !== d.v) { F.type = d.v; F.categoryId = ''; } renderTpl(); break;
@@ -1548,7 +1702,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('#sheet-root').innerHTML) closeSheet();
   if (e.key === 'Enter' && F && e.target.tagName === 'INPUT' && e.target.type !== 'search') {
     e.preventDefault();
-    if (F.form === 'entry') saveEntry(false); else if (F.form === 'bal') saveBalances(); else if (F.form === 'op') saveOp(); else if (F.form === 'cat') saveCat(); else if (F.form === 'fund') saveFund(); else if (F.form === 'tpl') saveTpl(); else if (F.form === 'auth') saveAuth(); else if (F.form === 'sync') saveSync();
+    if (F.form === 'entry') saveEntry(false); else if (F.form === 'bal') saveBalances(); else if (F.form === 'op') saveOp(); else if (F.form === 'cat') saveCat(); else if (F.form === 'fund') saveFund(); else if (F.form === 'tpl') saveTpl(); else if (F.form === 'auth') saveAuth(); else if (F.form === 'sync') saveSync(); else if (F.form === 'rec') saveRec();
   }
   if (e.key === 'Enter' && e.target.id === 'rule-name') $('[data-action="add-rule"]').click();
 });
@@ -1606,7 +1760,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { Lock.hiddenAt = Date.now(); flushSave(); if (Sync.dirty) Sync.push(); return; }
   const min = S?.settings?.lockMin ?? 5;
   if (Lock.hiddenAt && Date.now() - Lock.hiddenAt >= min * 60000) lockNow();
-  else Sync.pull();
+  else Sync.pull().then(ensureRecurring);
 });
 window.addEventListener('online', () => { if (Sync.dirty) Sync.push(); });
 setInterval(() => { if (document.visibilityState === 'visible') Sync.pull(); }, 120000);
@@ -1731,7 +1885,10 @@ async function saveAuth() {
   applyTheme();
   render();
   await Sync.load();
-  Sync.pull();
+  await Sync.pull();
+  const mig1 = initRecurring(), mig2 = migrateKasichka();
+  if (mig1 || mig2) { save(); render(); }
+  ensureRecurring();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

@@ -256,6 +256,8 @@ table.simple td.num, table.simple th.num { text-align: right; }
 .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .warnbox { background: var(--surface-2); border-left: 4px solid var(--warn); padding: 10px 12px; border-radius: 8px; font-size: 14px; margin-top: 12px; }
 
+.nosum { font-size: 12px; color: var(--warn); font-weight: 600; white-space: nowrap; text-align: right; display: block; }
+
 /* Таблица на месеца (като в Excel) */
 #view.wide { max-width: none; }
 .xwrap { display: flex; flex-direction: column; gap: 0; }
@@ -281,6 +283,16 @@ table.simple td.num, table.simple th.num { text-align: right; }
 .xrow.click:hover { color: var(--accent); }
 .xrow.xtot { font-weight: 700; border-bottom: 0; }
 .xlist { margin-top: 6px; }
+.xft { width: 100%; border-collapse: collapse; font-size: 13px; }
+.xft th { font-size: 11px; color: var(--muted); font-weight: 600; text-align: right; padding: 4px 3px; border-bottom: 1px solid var(--border); }
+.xft th:first-child, .xft td:first-child { text-align: left; }
+.xft td { padding: 7px 3px; border-bottom: 1px solid var(--border); text-align: right; }
+.xft td:first-child { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xft tbody tr { cursor: pointer; }
+.xft tbody tr:hover td { color: var(--accent); }
+.xft tr.sub td { font-size: 12px; color: var(--muted); }
+.xft tr.sub td:first-child { padding-left: 12px; }
+.xft tfoot td { font-weight: 700; border-bottom: 0; }
 .xrow.pos, .xrow.neg, .xrow.sav { color: inherit; }
 .xrow.pos .num { color: var(--income); } .xrow.neg .num { color: var(--expense); } .xrow.sav .num { color: var(--savings); }
 @media (min-width: 1200px) {
