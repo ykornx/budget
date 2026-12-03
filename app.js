@@ -334,6 +334,105 @@ function avgMonthlyExpense(n = 6) {
   return vals.reduce((a, b) => a + b, 0) / vals.length;
 }
 
+// ---------- Монети и цени на благородните метали ----------
+const OZ = 31.1034768; // грама в тройунция
+const METALS = { XAG: 'Сребро', XAU: 'Злато' };
+// Готов списък: [id, име, метал, тегло в грамове, проба]
+const COIN_CATALOG = [
+  ['ag-maple', 'Maple Leaf 1 oz (Канада)', 'XAG', 31.11, 0.9999],
+  ['ag-britannia', 'Britannia 1 oz (Великобритания)', 'XAG', 31.21, 0.999],
+  ['ag-phil', 'Philharmoniker 1 oz (Австрия)', 'XAG', 31.103, 0.999],
+  ['ag-eagle', 'American Eagle 1 oz (САЩ)', 'XAG', 31.103, 0.999],
+  ['ag-kruger', 'Krugerrand 1 oz (ЮАР)', 'XAG', 31.103, 0.999],
+  ['ag-kangaroo', 'Kangaroo 1 oz (Австралия)', 'XAG', 31.135, 0.9999],
+  ['ag-kookaburra', 'Kookaburra 1 oz (Австралия)', 'XAG', 31.135, 0.9999],
+  ['ag-lunar', 'Lunar 1 oz (Perth Mint)', 'XAG', 31.135, 0.9999],
+  ['ag-libertad', 'Libertad 1 oz (Мексико)', 'XAG', 31.103, 0.999],
+  ['ag-panda', 'Panda 30 g (Китай)', 'XAG', 30, 0.999],
+  ['ag-noah', 'Arche Noah 1 oz (Германия)', 'XAG', 31.103, 0.999],
+  ['ag-generic-oz', 'Сребърна монета 1 oz, проба 999', 'XAG', 31.1035, 0.999],
+  ['ag-bar-100', 'Сребърно кюлче 100 g', 'XAG', 100, 0.999],
+  ['ag-bar-250', 'Сребърно кюлче 250 g', 'XAG', 250, 0.999],
+  ['ag-bar-1000', 'Сребърно кюлче 1 kg', 'XAG', 1000, 0.999],
+  ['au-kruger', 'Krugerrand 1 oz (ЮАР)', 'XAU', 33.93, 0.9167],
+  ['au-kruger-10', 'Krugerrand 1/10 oz (ЮАР)', 'XAU', 3.393, 0.9167],
+  ['au-maple', 'Maple Leaf 1 oz (Канада)', 'XAU', 31.11, 0.9999],
+  ['au-phil', 'Philharmoniker 1 oz (Австрия)', 'XAU', 31.103, 0.9999],
+  ['au-phil-4', 'Philharmoniker 1/4 oz (Австрия)', 'XAU', 7.776, 0.9999],
+  ['au-phil-10', 'Philharmoniker 1/10 oz (Австрия)', 'XAU', 3.11, 0.9999],
+  ['au-britannia', 'Britannia 1 oz (Великобритания)', 'XAU', 31.1, 0.9999],
+  ['au-eagle', 'American Eagle 1 oz (САЩ)', 'XAU', 33.93, 0.9167],
+  ['au-buffalo', 'Buffalo 1 oz (САЩ)', 'XAU', 31.108, 0.9999],
+  ['au-kangaroo', 'Kangaroo 1 oz (Австралия)', 'XAU', 31.11, 0.9999],
+  ['au-sovereign', 'Sovereign (Великобритания)', 'XAU', 7.988, 0.9167],
+  ['au-ducat-4', '4 дуката (Австрия)', 'XAU', 13.964, 0.986],
+  ['au-ducat-1', '1 дукат (Австрия)', 'XAU', 3.491, 0.986],
+  ['au-corona-100', '100 корони (Австрия)', 'XAU', 33.875, 0.9],
+  ['au-napoleon', '20 франка „Наполеон“ (Франция)', 'XAU', 6.452, 0.9],
+  ['au-vreneli', '20 франка „Vreneli“ (Швейцария)', 'XAU', 6.452, 0.9],
+  ['au-pesos-50', '50 песос (Мексико)', 'XAU', 41.666, 0.9],
+  ['au-bar-1', 'Златно кюлче 1 g', 'XAU', 1, 0.9999],
+  ['au-bar-5', 'Златно кюлче 5 g', 'XAU', 5, 0.9999],
+  ['au-bar-10', 'Златно кюлче 10 g', 'XAU', 10, 0.9999],
+  ['au-bar-20', 'Златно кюлче 20 g', 'XAU', 20, 0.9999],
+  ['au-bar-oz', 'Златно кюлче 1 oz', 'XAU', 31.1035, 0.9999],
+  ['au-bar-50', 'Златно кюлче 50 g', 'XAU', 50, 0.9999],
+  ['au-bar-100', 'Златно кюлче 100 g', 'XAU', 100, 0.9999]
+].map(([id, name, metal, weight, fineness]) => ({ id, name, metal, weight, fineness, builtin: true }));
+const coinTypes = () => [...COIN_CATALOG, ...(S.coinTypes || [])];
+const coinType = (id) => coinTypes().find((c) => c.id === id);
+const fineGrams = (t) => (t ? t.weight * t.fineness : 0);
+const fundCoins = (f) => (S.coins || []).filter((h) => h.fundId === f.id);
+
+// Цени: пазят се само на устройството (не се синхронизират), с по една стойност за всеки ден.
+const Metal = {
+  data: { XAG: null, XAU: null, cur: null, ts: 0, days: {} }, busy: false, error: '', timer: null,
+  async load() { const d = await Store.get('metal').catch(() => null); if (d) this.data = { days: {}, ...d }; },
+  // Цена за тройунция във валутата на бюджета; before = 'YYYY-MM-DD' → последната известна цена преди тази дата.
+  price(metal, before) {
+    const cur = S.settings.currency || 'EUR';
+    if (before && before <= today()) {
+      const keys = Object.keys(this.data.days).filter((k) => k < before && this.data.days[k].cur === cur && this.data.days[k][metal]).sort();
+      if (keys.length) return this.data.days[keys[keys.length - 1]][metal];
+    }
+    return this.data.cur === cur ? this.data[metal] : null;
+  },
+  async refresh(force) {
+    if (this.busy || !(S.coins || []).length) return;
+    if (!force && Date.now() - this.data.ts < 4 * 60000) return;
+    this.busy = true;
+    const cur = S.settings.currency || 'EUR';
+    try {
+      const get = async (m) => {
+        const r = await fetch(`https://api.gold-api.com/price/${m}/${cur}`, { cache: 'no-store' });
+        if (!r.ok) throw new Error('услугата за цени отговори ' + r.status);
+        const j = await r.json();
+        if (!(j.price > 0)) throw new Error('невалидна цена');
+        return j.price;
+      };
+      const [ag, au] = await Promise.all([get('XAG'), get('XAU')]);
+      this.data.XAG = ag; this.data.XAU = au; this.data.cur = cur; this.data.ts = Date.now();
+      this.data.days[today()] = { XAG: ag, XAU: au, cur };
+      this.error = '';
+      await Store.set('metal', this.data);
+    } catch (e) { this.error = e.message || 'няма връзка'; }
+    finally { this.busy = false; }
+    if (!F) render();
+  }
+};
+// Стойност на монетите във фонда (без подфондовете); before = дата → към тази дата. null, ако няма монети или цена.
+function coinsValue(f, before) {
+  const hs = fundCoins(f).filter((h) => !before || (h.date || '') < before);
+  if (!fundCoins(f).length) return null;
+  let v = 0;
+  for (const h of hs) {
+    const t = coinType(h.typeId); if (!t) continue;
+    const p = Metal.price(t.metal, before); if (!p) return null;
+    v += (fineGrams(t) / OZ) * p * h.count;
+  }
+  return round2(v);
+}
+
 // Всички движения на фонда (без подфондовете): операциите му + разходите в категории, свързани с него (напр. „Касичка“).
 function fundEvents(f) {
   const ev = S.fundOps.filter((o) => o.fundId === f.id).map((o) => ({ ...o }));
@@ -346,7 +445,7 @@ function fundEvents(f) {
   return ev.sort(byDateAsc);
 }
 // Стойност на фонда (с подфондовете) само по движенията, за които pred(движение) е вярно.
-function fundValue(f, pred = () => true) {
+function fundValue(f, pred = () => true, at = null) {
   let contributed = 0, value = null;
   for (const o of fundEvents(f)) {
     if (!pred(o)) continue;
@@ -355,13 +454,15 @@ function fundValue(f, pred = () => true) {
     else if (o.type === 'value') value = o.amount;
   }
   let v = value === null ? contributed : value;
-  for (const c of subFundsOf(f.id, true)) v += fundValue(c, pred);
+  const cv = coinsValue(f, at); // фонд с монети: стойността е по цената на метала
+  if (cv !== null) v = cv;
+  for (const c of subFundsOf(f.id, true)) v += fundValue(c, pred, at);
   return round2(v);
 }
 // За периода: начално салдо, добавка (вноски − тегления) и наличност в края.
 function fundMonth(f, r) {
-  const start = fundValue(f, (o) => o.date < r.start || (o.type === 'opening' && o.date < r.end));
-  const end = fundValue(f, (o) => o.date < r.end);
+  const start = fundValue(f, (o) => o.date < r.start || (o.type === 'opening' && o.date < r.end), r.start);
+  const end = fundValue(f, (o) => o.date < r.end, r.end);
   let add = 0;
   for (const x of [f, ...subFundsOf(f.id, true)]) for (const o of fundEvents(x)) {
     if (!inR(o.date, r)) continue;
@@ -380,6 +481,8 @@ function fundStats(f) {
   }
   let current = value === null ? contributed : value;
   let hasValue = value !== null;
+  const cv = coinsValue(f);
+  if (cv !== null) { current = cv; hasValue = true; }
   const allOps = [...ops];
   for (const c of subFundsOf(f.id, true)) {
     const cs = fundStats(c);
@@ -1008,6 +1111,119 @@ function viewFunds() {
     <p class="hint">Вноските във фонд намаляват свободния остатък, но не се броят за разход. „Стойност“ при инвестициите е текущата им пазарна стойност, която въвеждаш ръчно.</p>`;
 }
 
+// ---------- Монети: екрани ----------
+const grams = (g) => round2(g).toLocaleString('bg-BG', { maximumFractionDigits: 2 });
+function coinsCard(f) {
+  const hs = fundCoins(f);
+  if (!hs.length && f.kind !== 'investment') return '';
+  const metals = [...new Set(hs.map((h) => coinType(h.typeId)?.metal).filter(Boolean))];
+  const upd = Metal.data.ts ? new Date(Metal.data.ts).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const priceLine = (m) => { const p = Metal.price(m); return `<div class="row between small"><span>${METALS[m]}</span><span class="num">${p ? `${money(p)} / oz · ${money(p / OZ)} / g` : 'няма цена'}</span></div>`; };
+  const total = coinsValue(f);
+  return `<div class="card"><div class="row between"><h2 style="margin:0">Монети</h2><span class="row" style="gap:6px">${hs.length ? `<button class="icon-btn" data-action="metal-refresh" aria-label="Обнови цените">🔄</button>` : ''}<button class="btn sm primary" data-action="new-coin" data-fund="${f.id}">＋ Добави</button></span></div>
+    ${hs.length ? `<div style="margin-top:8px">${metals.map(priceLine).join('')}<div class="small muted">${Metal.busy ? 'Обновяване…' : upd ? 'Обновено ' + esc(upd) : ''}</div></div>
+      ${Metal.error ? `<div class="warnbox">⚠️ Цената не можа да се обнови (${esc(Metal.error)}). Показва се последната известна.</div>` : ''}
+      <ul class="list" style="margin-top:6px">${hs.map((h) => {
+        const t = coinType(h.typeId);
+        const fine = fineGrams(t) * h.count, p = t && Metal.price(t.metal);
+        return `<li class="item" data-action="edit-coin" data-id="${h.id}"><div class="grow"><div class="t">${esc(t?.name || 'Изтрит вид')} × ${esc(String(h.count).replace('.', ','))}</div><div class="s">${t ? METALS[t.metal] + ' · ' + grams(fine) + ' г чист метал' : ''}${h.date ? ' · от ' + esc(h.date.split('-').reverse().join('.')) : ''}${h.note ? ' · ' + esc(h.note) : ''}</div></div><div class="num">${p ? money((fine / OZ) * p) : '—'}</div></li>`;
+      }).join('')}</ul>
+      <div class="row between" style="font-weight:700;margin-top:8px"><span>Общо по цената на метала</span><span class="num">${total !== null ? money(total) : '—'}</span></div>
+      <p class="hint" style="margin-bottom:0">Стойността е по борсовата цена на метала (без надценката или отстъпката на търговеца) и се обновява на няколко минути.</p>`
+    : `<p class="small muted" style="margin:8px 0 0">Добави монетите си и стойността на фонда ще се смята сама по текущата цена на среброто и златото.</p>`}</div>`;
+}
+function coinTypeOptions(sel) {
+  const grp = (label, list) => (list.length ? `<optgroup label="${esc(label)}">${list.map((t) => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>` : '');
+  const mine = S.coinTypes || [];
+  return grp('Мои видове', mine) + grp('Сребро', COIN_CATALOG.filter((t) => t.metal === 'XAG')) + grp('Злато', COIN_CATALOG.filter((t) => t.metal === 'XAU'));
+}
+function openCoin(id, preset = {}) {
+  const h = id ? (S.coins || []).find((x) => x.id === id) : null;
+  F = { form: 'coin', id: h?.id || null, fundId: h?.fundId || preset.fundId, typeId: preset.typeId || h?.typeId || '', count: h ? String(h.count).replace('.', ',') : '1', date: h?.date || '', note: h?.note || '' };
+  renderCoin();
+}
+function syncCoin() {
+  if (!F || F.form !== 'coin') return;
+  F.typeId = $('#c-type')?.value ?? F.typeId; F.count = $('#c-count')?.value ?? F.count; F.date = $('#c-date')?.value ?? F.date; F.note = $('#c-note')?.value ?? F.note;
+}
+function renderCoin() {
+  openSheet(`${sheetHead(F.id ? 'Монети' : 'Добави монети')}
+    <p class="small muted" style="margin:0">Фонд: ${esc(fundName(F.fundId))}</p>
+    <label class="field"><span>Вид</span><select class="input" id="c-type"><option value="">— избери —</option>${coinTypeOptions(F.typeId)}</select></label>
+    <button type="button" class="link-btn small" data-action="new-coin-type" style="margin-top:6px">＋ Моят вид не е в списъка</button>
+    <label class="field"><span>Брой</span><input class="input num" id="c-count" inputmode="decimal" value="${esc(F.count)}"></label>
+    <label class="field"><span>Дата на покупка (по желание)</span><input class="input" id="c-date" type="date" value="${esc(F.date)}"></label>
+    <p class="hint">Ако я въведеш, монетите се броят в отчетите от тази дата нататък.</p>
+    <label class="field"><span>Бележка (по желание)</span><input class="input" id="c-note" value="${esc(F.note)}"></label>
+    <div class="hint" id="c-preview"></div>
+    <div class="sheet-actions">${F.id ? '<button class="btn danger" data-action="del-coin">Изтрий</button>' : ''}<button class="btn primary" data-action="save-coin">Запази</button></div>`);
+  updateCoinPreview();
+}
+function updateCoinPreview() {
+  const el = $('#c-preview'); if (!el) return;
+  const t = coinType($('#c-type').value), n = parseAmt($('#c-count').value) || 0;
+  if (!t) { el.textContent = ''; return; }
+  const fine = fineGrams(t) * n, p = Metal.price(t.metal);
+  el.innerHTML = `${esc(t.name)}: ${grams(t.weight)} г, проба ${String(t.fineness).replace('.', ',')} → <b>${grams(fine)} г</b> чист метал${p ? ` ≈ <b class="num">${money((fine / OZ) * p)}</b>` : ''}`;
+}
+function saveCoin() {
+  syncCoin();
+  const n = parseAmt(F.count);
+  if (!coinType(F.typeId)) { toast('Избери вид монета'); return; }
+  if (!(n > 0)) { toast('Въведи брой'); return; }
+  S.coins = S.coins || [];
+  const rec = { fundId: F.fundId, typeId: F.typeId, count: n, date: F.date || '', note: F.note.trim() };
+  if (F.id) Object.assign(S.coins.find((x) => x.id === F.id), rec); else S.coins.push({ id: uid(), ...rec });
+  save(); closeSheet(); render(); toast('Запазено ✓');
+  Metal.refresh(!Metal.data.ts);
+}
+function openCoinType(id, back) {
+  const t = id ? (S.coinTypes || []).find((x) => x.id === id) : null;
+  F = { form: 'coinType', id: t?.id || null, back: back || null, name: t?.name || '', metal: t?.metal || 'XAG', weight: t ? String(t.weight).replace('.', ',') : '', fineness: t ? String(t.fineness).replace('.', ',') : '0,999' };
+  renderCoinType();
+}
+function renderCoinType() {
+  const used = F.id ? (S.coins || []).filter((h) => h.typeId === F.id).length : 0;
+  openSheet(`${sheetHead(F.id ? 'Вид монета' : 'Нов вид монета')}
+    <label class="field"><span>Име</span><input class="input" id="t-name" value="${esc(F.name)}" placeholder="напр. БНБ 10 лева „Рилски манастир“"></label>
+    <div class="field"><span>Метал</span>${seg('coin-metal', F.metal, [['XAG', 'Сребро'], ['XAU', 'Злато']])}</div>
+    <label class="field"><span>Тегло на монетата (грама)</span><input class="input num" id="t-weight" inputmode="decimal" value="${esc(F.weight)}" placeholder="напр. 23,33"></label>
+    <label class="field"><span>Проба</span><input class="input num" id="t-fine" inputmode="decimal" value="${esc(F.fineness)}" placeholder="напр. 0,925 или 925"></label>
+    <p class="hint">Пробата може да е като 0,999 или 999. Теглото е на цялата монета — чистият метал се смята сам.</p>
+    <div class="sheet-actions">${F.id ? `<button class="btn danger" data-action="del-coin-type" ${used ? 'disabled title="Използва се"' : ''}>Изтрий</button>` : ''}<button class="btn primary" data-action="save-coin-type">Запази</button></div>
+    ${used ? `<p class="hint">Използва се в ${used} записа с монети — не може да се изтрие.</p>` : ''}`);
+}
+function syncCoinType() { if (!F || F.form !== 'coinType') return; F.name = $('#t-name')?.value ?? F.name; F.weight = $('#t-weight')?.value ?? F.weight; F.fineness = $('#t-fine')?.value ?? F.fineness; }
+function saveCoinType() {
+  syncCoinType();
+  const name = F.name.trim(), weight = parseAmt(F.weight);
+  let fine = parseAmt(F.fineness);
+  if (fine > 1) fine = fine / 1000;
+  if (!name) { toast('Въведи име'); return; }
+  if (!(weight > 0)) { toast('Въведи тегло'); return; }
+  if (!(fine > 0 && fine <= 1)) { toast('Невалидна проба'); return; }
+  S.coinTypes = S.coinTypes || [];
+  const rec = { name, metal: F.metal, weight, fineness: round2(fine * 10000) / 10000 };
+  let id = F.id;
+  if (id) Object.assign(S.coinTypes.find((x) => x.id === id), rec); else { id = 'my-' + uid(); S.coinTypes.push({ id, ...rec }); }
+  save();
+  const back = F.back;
+  if (back) openCoin(back.id, { fundId: back.fundId, typeId: id });
+  else { closeSheet(); render(); }
+  toast('Запазено ✓');
+}
+function viewCoinTypes() {
+  const mine = S.coinTypes || [];
+  const row = (t) => `<li class="item" ${t.builtin ? 'style="cursor:default"' : `data-action="edit-coin-type" data-id="${t.id}"`}><div class="grow"><div class="t">${esc(t.name)}</div><div class="s">${METALS[t.metal]} · ${grams(t.weight)} г · проба ${String(t.fineness).replace('.', ',')} → ${grams(fineGrams(t))} г чист</div></div></li>`;
+  return `<div class="header"><a href="#/settings" class="link-btn" style="text-decoration:none">‹ Настройки</a></div><h1>Видове монети</h1>
+    <p class="muted small">Монетите добавяш от фонда (напр. Фондове → Сребърни монети → Монети → Добави). Тук са твоите видове и готовият списък.</p>
+    <h3>Мои видове</h3>
+    ${mine.length ? `<div class="card" style="padding:4px 14px;margin-top:6px"><ul class="list">${mine.map(row).join('')}</ul></div>` : '<p class="small muted">Още няма.</p>'}
+    <button class="btn primary block" data-action="new-coin-type-settings" style="margin-top:12px">＋ Нов вид монета</button>
+    <h3>Готов списък</h3>
+    <div class="card" style="padding:4px 14px;margin-top:6px"><ul class="list">${COIN_CATALOG.map(row).join('')}</ul></div>`;
+}
+
 const KIND_LABEL = { emergency: 'Авариен фонд', investment: 'Инвестиции', goal: 'Цел / спестяване' };
 function viewFund(id) {
   const f = fund(id);
@@ -1025,6 +1241,7 @@ function viewFund(id) {
       ${p !== null ? `<div class="bar sav"><span style="width:${Math.min(100, p * 100)}%"></span></div><div class="small muted" style="margin-top:4px">${Math.round(p * 100)}% от целта ${money(st.target)}${f.kind === 'emergency' && f.targetMonths && !f.target ? ` (${f.targetMonths} × средни месечни разходи)` : ''}</div>` : ''}
       <div class="row wrap" style="margin-top:12px;gap:6px"><button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="deposit">＋ Вноска</button><button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="withdraw">− Теглене</button>${f.kind === 'investment' ? `<button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="value">Обнови стойност</button>` : ''}</div>
     </div>
+    ${coinsCard(f)}
     ${subs.length ? `<div class="card"><div class="row between"><h2 style="margin:0">Подфондове</h2><button class="btn sm" data-action="new-subfund" data-id="${f.id}">＋ Подфонд</button></div><ul class="list">${subs.map((c) => { const cs = fundStats(c); return `<li class="item" data-action="goto" data-href="#/fund/${c.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(c.name)}${c.archived ? ' <span class="small muted">(архив)</span>' : ''}</div><div class="s">Вложено ${money(cs.contributed)}${cs.hasValue ? ` · <span class="${cs.gain >= 0 ? 'pos' : 'neg'}">${money(cs.gain, true)}</span>` : ''}</div></div><span class="num">${money(cs.current)}</span></li>`; }).join('')}</ul></div>`
       : !parent ? `<div style="margin-top:10px"><button class="link-btn" data-action="new-subfund" data-id="${f.id}">＋ Добави подфонд</button></div>` : ''}
     <div class="card"><h2>История</h2>${ops.length ? `<ul class="list">${ops.map((o) => {
@@ -1044,6 +1261,7 @@ function viewSettings() {
       <li class="item" data-action="goto" data-href="#/settings/accounts">${badge('💵', '#15803d')}<div class="grow"><div class="t">Сметки (наличности)</div><div class="s">${esc((S.accounts || []).filter((a) => !a.archived).map((a) => a.name).join(', ') || 'няма')}</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/funds">${badge('🏦', '#1d4ed8')}<div class="grow"><div class="t">Фондове</div><div class="s">Авариен фонд, инвестиции, цели</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/recurring">${badge('🔁', '#dc2626')}<div class="grow"><div class="t">Повтарящи се сметки</div><div class="s">${(S.recurring || []).length} сметки, добавят се всеки месец</div></div><span class="chev">›</span></li>
+      <li class="item" data-action="goto" data-href="#/settings/coins">${badge('🪙', '#ca8a04')}<div class="grow"><div class="t">Видове монети</div><div class="s">Сребро и злато · ${COIN_CATALOG.length} готови + ${(S.coinTypes || []).length} твои</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/templates">${badge('⚡', '#ca8a04')}<div class="grow"><div class="t">Шаблони за бързо въвеждане</div><div class="s">${S.templates.length} шаблона</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/rules">${badge('🏪', '#7c3aed')}<div class="grow"><div class="t">Търговци и категории</div><div class="s">${Object.keys(S.rules).length} правила, учат се от твоя избор</div></div><span class="chev">›</span></li>
     </ul></div>
@@ -1142,7 +1360,7 @@ function route() {
   else if (seg1[0] === 'fund') { tab = 'funds'; html = viewFund(seg1[1]); }
   else if (seg1[0] === 'settings') {
     tab = 'settings';
-    html = seg1[1] === 'categories' ? viewCategories() : seg1[1] === 'templates' ? viewTemplates() : seg1[1] === 'rules' ? viewRules() : seg1[1] === 'accounts' ? viewAccounts() : seg1[1] === 'recurring' ? viewRecurring() : viewSettings();
+    html = seg1[1] === 'categories' ? viewCategories() : seg1[1] === 'templates' ? viewTemplates() : seg1[1] === 'rules' ? viewRules() : seg1[1] === 'accounts' ? viewAccounts() : seg1[1] === 'recurring' ? viewRecurring() : seg1[1] === 'coins' ? viewCoinTypes() : viewSettings();
   } else html = viewHome();
   $('#view').innerHTML = html;
   $('#view').classList.toggle('wide', tab === 'table');
@@ -1608,6 +1826,21 @@ document.addEventListener('click', (e) => {
       save(); closeSheet(); location.hash = '#/funds'; render(); toast('Фондът е изтрит'); break;
     }
 
+    case 'new-coin': openCoin(null, { fundId: d.fund }); break;
+    case 'edit-coin': openCoin(d.id); break;
+    case 'save-coin': saveCoin(); break;
+    case 'del-coin':
+      if (confirm('Да изтрия ли тези монети от фонда?')) { S.coins = S.coins.filter((x) => x.id !== F.id); save(); closeSheet(); render(); }
+      break;
+    case 'new-coin-type': syncCoin(); openCoinType(null, { id: F.id, fundId: F.fundId }); break;
+    case 'new-coin-type-settings': openCoinType(null); break;
+    case 'edit-coin-type': openCoinType(d.id); break;
+    case 'coin-metal': syncCoinType(); F.metal = d.v; renderCoinType(); break;
+    case 'save-coin-type': saveCoinType(); break;
+    case 'del-coin-type':
+      if (confirm('Да изтрия ли този вид монета?')) { S.coinTypes = S.coinTypes.filter((x) => x.id !== F.id); save(); closeSheet(); render(); }
+      break;
+    case 'metal-refresh': Metal.refresh(true); render(); break;
     case 'new-rec': openRec(null); break;
     case 'edit-rec': openRec(d.id); break;
     case 'save-rec': saveRec(); break;
@@ -1673,6 +1906,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'search') { UI.search = t.value; refreshEntriesList(); return; }
+  if (t.id === 'c-count') { updateCoinPreview(); return; }
   if (!F) return;
   if (F.form === 'bal') { updateBalTotal(); return; }
   if (F.form === 'entry') {
@@ -1689,6 +1923,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'set-startday') { S.settings.monthStartDay = Number(t.value); UI.offset = 0; save(); render(); return; }
+  if (t.id === 'c-type') { updateCoinPreview(); return; }
   if (t.id === 'set-lockmin') { S.settings.lockMin = Number(t.value); save(); toast('Запазено'); return; }
   if (t.id === 'set-currency') { S.settings.currency = t.value; save(); render(); return; }
   if (t.id === 'restore-file' && t.files[0]) { restoreFile(t.files[0]); t.value = ''; return; }
@@ -1702,7 +1937,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('#sheet-root').innerHTML) closeSheet();
   if (e.key === 'Enter' && F && e.target.tagName === 'INPUT' && e.target.type !== 'search') {
     e.preventDefault();
-    if (F.form === 'entry') saveEntry(false); else if (F.form === 'bal') saveBalances(); else if (F.form === 'op') saveOp(); else if (F.form === 'cat') saveCat(); else if (F.form === 'fund') saveFund(); else if (F.form === 'tpl') saveTpl(); else if (F.form === 'auth') saveAuth(); else if (F.form === 'sync') saveSync(); else if (F.form === 'rec') saveRec();
+    if (F.form === 'entry') saveEntry(false); else if (F.form === 'bal') saveBalances(); else if (F.form === 'op') saveOp(); else if (F.form === 'cat') saveCat(); else if (F.form === 'fund') saveFund(); else if (F.form === 'tpl') saveTpl(); else if (F.form === 'auth') saveAuth(); else if (F.form === 'sync') saveSync(); else if (F.form === 'rec') saveRec(); else if (F.form === 'coin') saveCoin(); else if (F.form === 'coinType') saveCoinType();
   }
   if (e.key === 'Enter' && e.target.id === 'rule-name') $('[data-action="add-rule"]').click();
 });
@@ -1760,7 +1995,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { Lock.hiddenAt = Date.now(); flushSave(); if (Sync.dirty) Sync.push(); return; }
   const min = S?.settings?.lockMin ?? 5;
   if (Lock.hiddenAt && Date.now() - Lock.hiddenAt >= min * 60000) lockNow();
-  else Sync.pull().then(ensureRecurring);
+  else { Sync.pull().then(ensureRecurring); Metal.refresh(); }
 });
 window.addEventListener('online', () => { if (Sync.dirty) Sync.push(); });
 setInterval(() => { if (document.visibilityState === 'visible') Sync.pull(); }, 120000);
@@ -1889,6 +2124,10 @@ async function saveAuth() {
   const mig1 = initRecurring(), mig2 = migrateKasichka();
   if (mig1 || mig2) { save(); render(); }
   ensureRecurring();
+  await Metal.load();
+  if ((S.coins || []).length) render();
+  Metal.refresh();
+  setInterval(() => { if (document.visibilityState === 'visible') Metal.refresh(); }, 5 * 60000);
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
