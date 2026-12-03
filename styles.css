@@ -263,17 +263,18 @@ table.simple td.num, table.simple th.num { text-align: right; }
 .xwrap { display: flex; flex-direction: column; gap: 0; }
 .xmain { min-width: 0; }
 .xscroll { overflow: auto; max-height: 70vh; border: 1px solid var(--border); border-radius: 10px; -webkit-overflow-scrolling: touch; }
-.xt { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+.xt { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 100%; }
 .xt th, .xt td { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 0; }
 .xt thead th { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--cc) 18%, var(--surface)); border-bottom: 2px solid var(--cc); text-align: left; vertical-align: bottom; }
-.xh { padding: 7px 8px; min-width: 112px; max-width: 150px; font-weight: 700; line-height: 1.2; }
-.xh .xp { display: block; font-weight: 500; font-size: 11px; color: var(--muted); }
-.xt tfoot td { position: sticky; bottom: 0; z-index: 2; background: var(--surface-2); font-weight: 700; padding: 7px 8px; text-align: right; border-top: 2px solid var(--border); }
-.xc { height: 34px; }
+.xh { padding: 5px 5px; width: 76px; min-width: 76px; max-width: 76px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
+.xh .xp { display: block; font-weight: 500; font-size: 10px; color: var(--muted); }
+.xt tfoot td { position: sticky; bottom: 0; z-index: 2; background: var(--surface-2); font-weight: 700; padding: 6px 5px; text-align: right; border-top: 2px solid var(--border); white-space: nowrap; }
+.xc { height: 30px; }
 .xc:not(.xe) { cursor: pointer; }
-.xc[data-action="edit-entry"] { display: table-cell; padding: 4px 8px; }
+.xc[data-action="edit-entry"] { display: table-cell; padding: 3px 5px; }
 .xc[data-action="edit-entry"]:hover, .xadd:hover { background: var(--accent-soft); }
-.xd { display: block; font-size: 11px; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xd { display: block; font-size: 10px; color: var(--muted); max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xc .num { white-space: nowrap; }
 .xc .num { display: block; text-align: right; font-weight: 600; }
 .xadd { text-align: center; color: var(--accent); font-size: 16px; opacity: .55; }
 .xadd:hover { opacity: 1; }
