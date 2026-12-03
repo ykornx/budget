@@ -547,7 +547,7 @@ function viewHome() {
 
   const recent = records(r).slice(0, 8);
 
-  return `<div class="header"><h1>Бюджет</h1><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></div>
+  return `<div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
     ${periodBar(r)}
     ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
     <div class="card">
@@ -621,7 +621,7 @@ function catChips(r) {
 function viewEntries() {
   const r = periodRange(UI.offset);
   const list = filteredRecords();
-  return `<h1>Записи</h1>${periodBar(r)}
+  return `<div class="header"><h1>Записи</h1><button class="btn sm" data-action="open-table">▦ Таблица</button></div>${periodBar(r)}
     <div class="card">
       <input class="input" id="search" type="search" placeholder="Търси по търговец, бележка, сума…" value="${esc(UI.search)}" autocomplete="off">
       <div style="margin-top:10px">${seg('filter', UI.filter, [['all', 'Всички'], ['expense', 'Разходи'], ['income', 'Приходи'], ['savings', 'Фондове']])}</div>
@@ -629,6 +629,94 @@ function viewEntries() {
       <div id="entries-totals">${entriesTotals(list)}</div>
     </div>
     <div id="entries-list">${groupedList(list)}</div>`;
+}
+
+// ---------- Таблица на месеца (като в Excel) ----------
+function viewTable() {
+  const r = periodRange(UI.offset);
+  const s = summary(r);
+  const back = UI.tableBack || '#/';
+  // Колони: всяка основна категория (за записите директно в нея) и всяка подкатегория отделно
+  const cells = {}; // categoryId -> [{tx, amount, split}]
+  for (const t of S.transactions) {
+    if (t.type !== 'expense' || !inR(t.date, r)) continue;
+    const ps = parts(t);
+    for (const p of ps) (cells[p.categoryId] = cells[p.categoryId] || []).push({ t, amount: p.amount, split: ps.length > 1 });
+  }
+  // Архивираните категории се показват само ако имат записи в месеца.
+  // Основна категория с подкатегории има своя колона само ако има записи директно в нея.
+  const shown = [];
+  for (const top of topCats('expense', true)) {
+    const subs = subsOf(top.id, true).filter((c) => !c.archived || cells[c.id]);
+    const topVisible = cells[top.id] || (!top.archived && !subs.length);
+    if (topVisible) shown.push({ c: top, parent: null });
+    for (const sc of subs) shown.push({ c: sc, parent: top });
+  }
+  for (const k in cells) cells[k].sort((a, b) => byDateAsc(a.t, b.t));
+  const rows = Math.max(0, ...shown.map(({ c }) => (cells[c.id] || []).length)) + 1;
+  const colTotal = (id) => round2((cells[id] || []).reduce((a, x) => a + x.amount, 0));
+
+  const head = shown.map(({ c, parent }) => `<th style="--cc:${esc(c.color)}"><div class="xh">${parent ? `<span class="xp">${esc(parent.name)} ›</span>` : ''}<span>${esc(c.icon)} ${esc(c.name)}</span></div></th>`).join('');
+  let body = '';
+  for (let i = 0; i < rows; i++) {
+    body += '<tr>' + shown.map(({ c }) => {
+      const x = (cells[c.id] || [])[i];
+      if (x) {
+        const label = x.t.merchant || x.t.note || '';
+        return `<td class="xc" data-action="edit-entry" data-id="${x.t.id}" title="${esc(dayLabel(x.t.date))}${label ? ' · ' + esc(label) : ''}"><span class="xd">${x.split ? '🧾 ' : ''}${esc(label)}</span><span class="num">${money(x.amount)}</span></td>`;
+      }
+      if (i === (cells[c.id] || []).length) return `<td class="xc xadd" data-action="table-add" data-cat="${c.id}" aria-label="Нов разход в ${esc(catName(c.id))}">＋</td>`;
+      return '<td class="xc xe"></td>';
+    }).join('') + '</tr>';
+  }
+  const foot = shown.map(({ c }) => `<td class="num">${colTotal(c.id) ? money(colTotal(c.id)) : '—'}</td>`).join('');
+
+  // Странични блокове
+  const inc = S.transactions.filter((t) => t.type === 'income' && inR(t.date, r)).sort(byDateAsc);
+  const ops = S.fundOps.filter((o) => (o.type === 'deposit' || o.type === 'withdraw') && inR(o.date, r)).sort(byDateAsc);
+  const b = balancesFor(r);
+  const bt = balTotal(b);
+  const line = (l, v, attrs = '', cls = '') => `<div class="xrow ${cls}" ${attrs}><span>${l}</span><span class="num">${v}</span></div>`;
+  const incHtml = inc.map((t) => line(`${esc(cat(t.categoryId)?.icon || '')} ${esc(catName(t.categoryId))}${t.merchant || t.note ? ` <span class="muted">· ${esc(t.merchant || t.note)}</span>` : ''}`, money(t.amount), `data-action="edit-entry" data-id="${t.id}"`, 'click')).join('');
+  // По един ред за фонд: нетна сума за месеца и брой движения
+  const byF = {};
+  for (const o of ops) { const g = (byF[o.fundId] = byF[o.fundId] || { n: 0, sum: 0 }); g.n++; g.sum += o.type === 'withdraw' ? -o.amount : o.amount; }
+  const opsHtml = orderedFunds(true).filter((f) => byF[f.id]).map((f) => {
+    const g = byF[f.id];
+    return line(`${esc(f.icon)} ${esc(fundName(f.id))}${g.n > 1 ? ` <span class="muted">· ${g.n} движения</span>` : ''}`, (g.sum < 0 ? '−' : '') + money(Math.abs(round2(g.sum))), `data-action="goto" data-href="#/fund/${f.id}"`, 'click');
+  }).join('');
+  const accs = (S.accounts || []).filter((a) => !a.archived || (b && b[a.id] != null));
+
+  return `<div class="header"><a href="${esc(back)}" class="link-btn" style="text-decoration:none">‹ Назад</a><h1 style="margin:0">Таблица</h1><span style="width:60px"></span></div>
+    ${periodBar(r)}
+    <div class="xwrap">
+      <div class="xmain card">
+        <div class="row between" style="margin-bottom:8px"><h2 style="margin:0">Разходи</h2><span class="num neg" style="font-weight:700">${money(s.expense)}</span></div>
+        <div class="xscroll"><table class="xt">
+          <thead><tr>${head}</tr></thead>
+          <tbody>${body}</tbody>
+          <tfoot><tr>${foot}</tr></tfoot>
+        </table></div>
+        <p class="hint" style="margin-bottom:0">Натисни сума, за да я промениш, или ＋ под категория, за да добавиш разход в нея.</p>
+      </div>
+      <div class="xside">
+        <div class="card"><div class="row between"><h2 style="margin:0">Приходи</h2><button class="btn sm" data-action="table-add-income">＋</button></div>
+          <div class="xlist">${incHtml || '<p class="small muted">Няма приходи.</p>'}</div>
+          ${line('Общо', money(s.income), '', 'xtot pos')}</div>
+        <div class="card"><div class="row between"><h2 style="margin:0">Към фондове</h2><button class="btn sm" data-action="new-op" data-type="deposit">＋</button></div>
+          <div class="xlist">${opsHtml || '<p class="small muted">Няма вноски.</p>'}</div>
+          ${line('Общо', money(s.savings), '', 'xtot sav')}</div>
+        <div class="card"><div class="row between"><h2 style="margin:0">Наличност в началото</h2><button class="btn sm" data-action="edit-balances">${b ? 'Промени' : 'Въведи'}</button></div>
+          <div class="xlist">${b ? accs.map((a) => line(`${esc(a.icon)} ${esc(a.name)}`, b[a.id] != null ? money(b[a.id]) : '—')).join('') : '<p class="small muted">Не са въведени.</p>'}</div>
+          ${b ? line('Общо', money(bt), '', 'xtot') : ''}</div>
+        <div class="card"><h2>Обобщение</h2>
+          ${line('Приходи', money(s.income), '', 'pos')}
+          ${line('Разходи', '−' + money(s.expense), '', 'neg')}
+          ${line('Към фондове (нето)', (s.savings < 0 ? '+' : '−') + money(Math.abs(s.savings)), '', 'sav')}
+          ${line('Свободен остатък', money(s.free), '', 'xtot ' + (s.free < 0 ? 'neg' : ''))}
+          ${b ? line('Очаквано в края', money(round2(bt + s.free)), '', 'xtot') : ''}</div>
+      </div>
+    </div>`;
 }
 
 // --- Графики ---
@@ -906,6 +994,7 @@ function route() {
     if (q.has('cat')) { UI.cat = q.get('cat'); UI.filter = 'all'; history.replaceState(null, '', '#/entries'); }
     html = viewEntries();
   } else if (seg1[0] === 'reports') { tab = 'reports'; html = viewReports(); }
+  else if (seg1[0] === 'table') { tab = 'table'; html = viewTable(); }
   else if (seg1[0] === 'funds') { tab = 'funds'; html = viewFunds(); }
   else if (seg1[0] === 'fund') { tab = 'funds'; html = viewFund(seg1[1]); }
   else if (seg1[0] === 'settings') {
@@ -913,6 +1002,7 @@ function route() {
     html = seg1[1] === 'categories' ? viewCategories() : seg1[1] === 'templates' ? viewTemplates() : seg1[1] === 'rules' ? viewRules() : seg1[1] === 'accounts' ? viewAccounts() : viewSettings();
   } else html = viewHome();
   $('#view').innerHTML = html;
+  $('#view').classList.toggle('wide', tab === 'table');
   $$('#tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
   return path;
 }
@@ -954,8 +1044,8 @@ function openEntry(id, preset = {}) {
     form: 'entry', id: t?.id || null,
     type: t?.type || preset.type || 'expense',
     amount: t ? fmtInput(t.amount) : '',
-    categoryId: t?.categoryId || '',
-    date: t?.date || today(),
+    categoryId: t?.categoryId || preset.categoryId || '',
+    date: t?.date || preset.date || today(),
     merchant: t?.merchant || '', note: t?.note || '',
     splits: t?.splits ? t.splits.map((s) => ({ categoryId: s.categoryId, amount: fmtInput(s.amount) })) : null,
     catManual: !!t
@@ -1281,6 +1371,13 @@ document.addEventListener('click', (e) => {
     case 'theme': S.settings.theme = d.v; applyTheme(); save(); render(); break;
 
     case 'new-entry': openEntry(null); break;
+    case 'table-add': case 'table-add-income': {
+      const r = periodRange(UI.offset);
+      const date = inR(today(), r) ? today() : r.start;
+      openEntry(null, a === 'table-add' ? { type: 'expense', categoryId: d.cat, date } : { type: 'income', date });
+      break;
+    }
+    case 'open-table': UI.tableBack = location.hash || '#/'; location.hash = '#/table'; break;
     case 'edit-entry': openEntry(d.id); break;
     case 'entry-type':
       if (F?.form === 'entry') syncEntry();

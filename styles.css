@@ -256,6 +256,40 @@ table.simple td.num, table.simple th.num { text-align: right; }
 .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .warnbox { background: var(--surface-2); border-left: 4px solid var(--warn); padding: 10px 12px; border-radius: 8px; font-size: 14px; margin-top: 12px; }
 
+/* Таблица на месеца (като в Excel) */
+#view.wide { max-width: none; }
+.xwrap { display: flex; flex-direction: column; gap: 0; }
+.xmain { min-width: 0; }
+.xscroll { overflow: auto; max-height: 70vh; border: 1px solid var(--border); border-radius: 10px; -webkit-overflow-scrolling: touch; }
+.xt { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+.xt th, .xt td { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 0; }
+.xt thead th { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--cc) 18%, var(--surface)); border-bottom: 2px solid var(--cc); text-align: left; vertical-align: bottom; }
+.xh { padding: 7px 8px; min-width: 112px; max-width: 150px; font-weight: 700; line-height: 1.2; }
+.xh .xp { display: block; font-weight: 500; font-size: 11px; color: var(--muted); }
+.xt tfoot td { position: sticky; bottom: 0; z-index: 2; background: var(--surface-2); font-weight: 700; padding: 7px 8px; text-align: right; border-top: 2px solid var(--border); }
+.xc { height: 34px; }
+.xc:not(.xe) { cursor: pointer; }
+.xc[data-action="edit-entry"] { display: table-cell; padding: 4px 8px; }
+.xc[data-action="edit-entry"]:hover, .xadd:hover { background: var(--accent-soft); }
+.xd { display: block; font-size: 11px; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xc .num { display: block; text-align: right; font-weight: 600; }
+.xadd { text-align: center; color: var(--accent); font-size: 16px; opacity: .55; }
+.xadd:hover { opacity: 1; }
+.xrow { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 14px; border-bottom: 1px solid var(--border); }
+.xrow > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xrow.click { cursor: pointer; }
+.xrow.click:hover { color: var(--accent); }
+.xrow.xtot { font-weight: 700; border-bottom: 0; }
+.xlist { margin-top: 6px; }
+.xrow.pos, .xrow.neg, .xrow.sav { color: inherit; }
+.xrow.pos .num { color: var(--income); } .xrow.neg .num { color: var(--expense); } .xrow.sav .num { color: var(--savings); }
+@media (min-width: 1200px) {
+  .xwrap { flex-direction: row; align-items: flex-start; gap: 16px; }
+  .xmain { flex: 1; }
+  .xside { width: 320px; flex-shrink: 0; }
+  .xscroll { max-height: calc(100vh - 230px); }
+}
+
 /* Вход с парола */
 body.locked #app, body.locked #sheet-root { display: none; }
 #lock { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) 16px 24px; background: var(--bg); }
