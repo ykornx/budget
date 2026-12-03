@@ -283,11 +283,10 @@ table.simple td.num, table.simple th.num { text-align: right; }
 .xrow.click:hover { color: var(--accent); }
 .xrow.xtot { font-weight: 700; border-bottom: 0; }
 .xlist { margin-top: 6px; }
-.xft { width: 100%; border-collapse: collapse; font-size: 13px; }
-.xft th { font-size: 11px; color: var(--muted); font-weight: 600; text-align: right; padding: 4px 3px; border-bottom: 1px solid var(--border); }
-.xft th:first-child, .xft td:first-child { text-align: left; }
-.xft td { padding: 7px 3px; border-bottom: 1px solid var(--border); text-align: right; }
-.xft td:first-child { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xft { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
+.xft th { font-size: 11px; color: var(--muted); font-weight: 600; text-align: right; padding: 4px 2px; border-bottom: 1px solid var(--border); white-space: normal; line-height: 1.2; vertical-align: bottom; }
+.xft th:first-child, .xft td:first-child { text-align: left; width: 31%; }
+.xft td { padding: 7px 2px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .xft tbody tr { cursor: pointer; }
 .xft tbody tr:hover td { color: var(--accent); }
 .xft tr.sub td { font-size: 12px; color: var(--muted); }
@@ -298,7 +297,7 @@ table.simple td.num, table.simple th.num { text-align: right; }
 @media (min-width: 1200px) {
   .xwrap { flex-direction: row; align-items: flex-start; gap: 16px; }
   .xmain { flex: 1; }
-  .xside { width: 320px; flex-shrink: 0; }
+  .xside { width: 400px; flex-shrink: 0; }
   .xscroll { max-height: calc(100vh - 230px); }
 }
 

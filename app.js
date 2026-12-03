@@ -825,7 +825,7 @@ function viewTable() {
   const fTot = fRows.filter(({ f }) => !f.parentId).reduce((a, { m }) => ({ start: a.start + m.start, add: a.add + m.add, end: a.end + m.end }), { start: 0, add: 0, end: 0 });
   const addTxt = (v) => (v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—');
   const fundsTable = fRows.length ? `<table class="xft"><thead><tr><th>Фонд</th><th>Нач. салдо</th><th>Добавка</th><th>Наличност</th></tr></thead><tbody>
-      ${fRows.map(({ f, m }) => `<tr data-action="goto" data-href="#/fund/${f.id}" class="${f.parentId ? 'sub' : ''}"><td>${f.parentId ? '› ' : ''}${esc(f.icon)} ${esc(f.name)}</td><td class="num">${money(m.start)}</td><td class="num sav">${addTxt(m.add)}</td><td class="num"><b>${money(m.end)}</b></td></tr>`).join('')}
+      ${fRows.map(({ f, m }) => `<tr data-action="goto" data-href="#/fund/${f.id}" class="${f.parentId ? 'sub' : ''}"><td title="${esc(fundName(f.id))}">${f.parentId ? '› ' : ''}${esc(f.icon)} ${esc(f.name)}</td><td class="num">${money(m.start)}</td><td class="num sav">${addTxt(m.add)}</td><td class="num"><b>${money(m.end)}</b></td></tr>`).join('')}
     </tbody><tfoot><tr><td>Общо</td><td class="num">${money(round2(fTot.start))}</td><td class="num sav">${addTxt(round2(fTot.add))}</td><td class="num">${money(round2(fTot.end))}</td></tr></tfoot></table>` : '';
   const accs = (S.accounts || []).filter((a) => !a.archived || (b && b[a.id] != null));
 
