@@ -2396,6 +2396,67 @@ function importLoans(j) {
   save(); location.hash = '#/networth'; render(); toast(`Кредитите са въведени ✓${n ? ` · ${n} плащания добавени в бюджета за месеца` : ''}`);
 }
 
+// Импорт на история от Excel (добавя, не заменя): { app:'family-budget-history', transactions:[{id,type,cat:'Деца›Алекс',amount,date,merchant,note}], fundOps:[{id,fund,type,amount,date,note}], balances:{'2026-05-01':{'Банка':1039}} }
+function importHistory(j) {
+  const fmtDate = (d) => d.split('-').reverse().join('.');
+  const have = new Set([...S.transactions.map((t) => t.id), ...S.fundOps.map((o) => o.id)]);
+  const txs = (j.transactions || []).filter((t) => t && t.id && !have.has(t.id) && t.amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.date));
+  const ops = (j.fundOps || []).filter((o) => o && o.id && !have.has(o.id) && o.amount > 0);
+  if (!txs.length && !ops.length) { alert('Всичко от този файл вече е въведено.'); return; }
+  const dates = [...txs, ...ops].map((x) => x.date).sort();
+  const from = dates[0], to = dates[dates.length - 1];
+  const already = S.transactions.filter((t) => t.date >= from && t.date <= to).length;
+  const sum = (type) => round2(txs.filter((t) => t.type === type).reduce((s, t) => s + t.amount, 0));
+  if (!confirm(`Импорт от Excel за ${fmtDate(from)} – ${fmtDate(to)}:\n• ${txs.filter((t) => t.type === 'expense').length} разхода за ${money(sum('expense'))}\n• ${txs.filter((t) => t.type === 'income').length} прихода за ${money(sum('income'))}\n• ${ops.length} движения по фондове\n${already ? `\n⚠ За тези месеци вече има ${already} записа — те остават, новите се добавят към тях.\n` : ''}\nНищо съществуващо не се заменя. Продължаваме?`)) return;
+  const low = (s) => String(s || '').trim().toLowerCase();
+  const catId = (type, path) => {
+    if (type === 'expense' && /^кредити$/i.test(path)) return loanCategory();
+    let parent = null;
+    for (const name of String(path).split('›')) {
+      let c = S.categories.find((x) => x.type === type && !x.archived && low(x.name) === low(name) && (x.parentId || null) === parent);
+      if (!c) { c = { id: uid(), type, name: name.trim(), icon: parent ? '•' : '📦', color: '#475569', limit: null, expected: null, archived: false, parentId: parent }; S.categories.push(c); }
+      parent = c.id;
+    }
+    return parent;
+  };
+  let ts = Date.now();
+  for (const t of txs) S.transactions.push({ id: t.id, ts: ts++, type: t.type, amount: round2(t.amount), categoryId: catId(t.type, t.cat), splits: null, date: t.date, merchant: t.merchant || '', note: t.note || '' });
+  // Фондове: старото начално салдо вече съдържа тези вноски — местим го по-рано и го намаляваме, за да не се броят два пъти
+  const fundBy = (name) => S.funds.find((f) => !f.archived && low(f.name) === low(name)) || S.funds.find((f) => !f.archived && low(f.name).includes(low(name).split(' ')[0]));
+  const notes = [];
+  const byFund = {};
+  for (const o of ops) {
+    let f = fundBy(o.fund);
+    if (!f) { f = { id: uid(), name: o.fund, kind: 'goal', icon: '💰', color: '#475569', target: null, targetMonths: null, archived: false, parentId: null }; S.funds.push(f); }
+    S.fundOps.push({ id: o.id, ts: ts++, fundId: f.id, type: o.type === 'withdraw' ? 'withdraw' : 'deposit', amount: round2(o.amount), date: o.date, note: o.note || '' });
+    (byFund[f.id] = byFund[f.id] || []).push(o);
+  }
+  for (const [fid, list] of Object.entries(byFund)) {
+    const op = S.fundOps.filter((o) => o.fundId === fid && o.type === 'opening').sort(byDateAsc)[0];
+    if (!op) continue;
+    const before = list.filter((o) => o.date < op.date);
+    if (!before.length) continue;
+    const net = before.reduce((s, o) => s + (o.type === 'withdraw' ? -o.amount : o.amount), 0);
+    const first = before.map((o) => o.date).sort()[0].slice(0, 8) + '01';
+    const amt = round2(op.amount - net);
+    notes.push(`${fund(fid)?.name}: начално салдо ${money(op.amount)} към ${fmtDate(op.date)} → ${money(Math.max(0, amt))} към ${fmtDate(first)}`);
+    op.amount = Math.max(0, amt); op.date = first; op.note = 'Начално салдо (преизчислено при импорт от Excel)';
+  }
+  // Наличности по сметки в началото на месеца (само ако за месеца няма въведени)
+  let nb = 0;
+  for (const [ps, vals] of Object.entries(j.balances || {})) {
+    for (const [name, v] of Object.entries(vals || {})) {
+      if (v == null) continue;
+      const a = S.accounts.find((x) => !x.archived && low(x.name) === low(name));
+      if (!a) continue;
+      S.balances[ps] = S.balances[ps] || {};
+      if (S.balances[ps][a.id] == null) { S.balances[ps][a.id] = round2(v); nb++; }
+    }
+  }
+  save(); render();
+  alert(`Импортът е готов ✓\n${txs.length} записа, ${ops.length} движения по фондове${nb ? `, ${nb} начални наличности по сметки` : ''}.${notes.length ? '\n\n' + notes.join('\n') : ''}`);
+}
+
 // ---------- Рутер ----------
 function route() {
   const h = location.hash || '#/';
@@ -2750,6 +2811,7 @@ function restoreFile(file) {
       const j = JSON.parse(rd.result);
       if (j.app === 'family-budget-investments') { importInvestments(j); return; }
       if (j.app === 'family-budget-loans') { importLoans(j); return; }
+      if (j.app === 'family-budget-history') { importHistory(j); return; }
       const d = j.data || j;
       if (!Array.isArray(d.categories) || !Array.isArray(d.transactions) || !d.settings) throw new Error('Файлът не е резервно копие на приложението');
       if (!confirm(`Копието съдържа ${d.transactions.length} записа. Текущите данни ще бъдат заменени. Продължаваме?`)) return;
