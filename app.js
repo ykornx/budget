@@ -1545,7 +1545,7 @@ function viewInvest() {
   const row = ({ a, p }) => `<li class="item" data-action="goto" data-href="#/invest/${a.id}">${badge(assetIcon(a), INV_KINDS[a.kind].color)}<div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${esc(assetSub(a))} · ${fmtQty(p.qty)} бр.${p.qty ? ' · ср. ' + fmtCcy(p.avgC, p.cur) : ''}${p.pr?.manual ? ' · ръчна цена' : ''}</div></div>
     <div class="right"><div class="num" style="font-weight:700">${p.qty ? money(posValue(p)) : '—'}</div><div class="small num">${p.qty ? (p.value !== null ? plSpan(p.unreal, p.unrealPct) : '<span class="muted">няма цена</span>') : `<span class="muted">реализ.</span> ${plSpan(p.realized)}`}</div></div></li>`;
   const kinds = Object.keys(INV_KINDS).filter((k) => open.some((x) => x.a.kind === k));
-  return `<div class="header"><h1>Инвестиции</h1><span class="row" style="gap:6px">${all.length ? `<button class="icon-btn" data-action="inv-refresh" aria-label="Обнови цените">🔄</button>` : ''}<button class="btn sm primary" data-action="inv-new">＋ Позиция</button></span></div>
+  return `<div class="header"><h1>Инвестиции</h1><span class="row" style="gap:6px">${all.length ? `<button class="icon-btn" data-action="inv-refresh" aria-label="Обнови цените">🔄</button>` : ''}<button class="btn sm" data-action="inv-import">⤓ Импорт</button><input type="file" id="inv-import-file" accept=".json,application/json" hidden><button class="btn sm primary" data-action="inv-new">＋ Позиция</button></span></div>
     ${all.length ? `<div class="card"><div class="muted small">Текуща стойност на портфейла</div><div class="big num">${money(T.value)}</div>
       <div class="small">Вложено ${money(T.cost)} · ${T.cost > 0 ? plSpan(T.unreal, T.unreal / T.cost) : plSpan(T.unreal)}${T.noPrice ? ` <span class="muted">(${T.noPrice} без цена)</span>` : ''}</div>
       ${T.day ? `<div class="small">Днес ${plSpan(T.day, T.value - T.day > 0 ? T.day / (T.value - T.day) : null)}</div>` : ''}
@@ -2217,6 +2217,7 @@ function restoreFile(file) {
   rd.onload = () => {
     try {
       const j = JSON.parse(rd.result);
+      if (j.app === 'family-budget-investments') { importInvestments(j); return; }
       const d = j.data || j;
       if (!Array.isArray(d.categories) || !Array.isArray(d.transactions) || !d.settings) throw new Error('Файлът не е резервно копие на приложението');
       if (!confirm(`Копието съдържа ${d.transactions.length} записа. Текущите данни ще бъдат заменени. Продължаваме?`)) return;
@@ -2226,6 +2227,31 @@ function restoreFile(file) {
     } catch (e) { alert('Неуспешно възстановяване: ' + e.message); }
   };
   rd.readAsText(file);
+}
+// Добавя инвестиции от файл (не заменя нищо). Формат: { app:'family-budget-investments', assets:[{ref, kind, symbol|cgId|coinTypeId, name, currency}], trades:[{ref, type, date, qty, price, fee, note}] }
+async function importInvestments(j) {
+  const inv = INV();
+  const same = (a, b) => a.kind === b.kind && (a.symbol || '') === (b.symbol || '') && (a.cgId || '') === (b.cgId || '') && (a.coinTypeId || '') === (b.coinTypeId || '');
+  const assets = (j.assets || []).filter((a) => a && a.ref && INV_KINDS[a.kind]);
+  const trades = (j.trades || []).filter((t) => t && assets.some((a) => a.ref === t.ref) && t.qty > 0 && t.price >= 0 && /^\d{4}-\d\d-\d\d$/.test(t.date || ''));
+  const map = {}, fresh = [];
+  for (const a of assets) {
+    if (a.kind === 'metal' && !coinType(a.coinTypeId)) { alert(`Непознат вид монета: ${a.coinTypeId}`); return; }
+    const ex = inv.assets.find((x) => same(x, a));
+    map[a.ref] = ex ? ex.id : (fresh.push(a), uid());
+  }
+  const dup = (t) => inv.trades.some((x) => x.assetId === map[t.ref] && x.type === (t.type || 'buy') && x.date === t.date && Math.abs(x.qty - t.qty) < 1e-9 && Math.abs(x.price - t.price) < 1e-9);
+  const add = trades.filter((t) => !dup(t));
+  const lines = assets.map((a) => `• ${a.name || a.symbol}: ${add.filter((t) => t.ref === a.ref).length} сделки`).join('\n');
+  if (!add.length) { alert('Всички сделки от файла вече са въведени.'); return; }
+  if (!confirm(`Ще добавя ${add.length} сделки в Инвестиции:\n${lines}${trades.length > add.length ? `\n(${trades.length - add.length} вече са въведени и ги пропускам)` : ''}\n\nСъществуващите данни остават. Продължаваме?`)) return;
+  for (const a of fresh) inv.assets.push({ id: map[a.ref], kind: a.kind, symbol: a.symbol || '', cgId: a.cgId || '', coinTypeId: a.coinTypeId || '', name: a.name || a.symbol || '', currency: a.currency || baseCur(), manualPrice: null, note: a.note || '' });
+  for (const t of add) {
+    const a = invAsset(map[t.ref]), cur = a.currency || baseCur();
+    const fx = cur !== baseCur() ? ((await Quotes.histFx(t.date, cur)) || Quotes.fx(cur)) : null;
+    inv.trades.push({ id: uid(), ts: Date.now(), assetId: a.id, type: t.type || 'buy', date: t.date, qty: +t.qty, price: +t.price, fee: +t.fee || 0, fx, note: t.note || '' });
+  }
+  save(); location.hash = '#/invest'; render(); toast(`Добавени ${add.length} сделки ✓`); Quotes.refresh(true);
 }
 function exportCsv() {
   const q = (v) => { const s = String(v ?? ''); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -2394,6 +2420,7 @@ document.addEventListener('click', (e) => {
       if (confirm('Да изтрия ли сделката?')) { S.inv.trades = S.inv.trades.filter((t) => t.id !== F.id); save(); closeSheet(); render(); }
       break;
     case 'inv-refresh': Quotes.refresh(true); break;
+    case 'inv-import': $('#inv-import-file').click(); break;
     case 'nw-new': openNw(null, { group: d.group }); break;
     case 'nw-edit': openNw(d.id); break;
     case 'nw-group': syncNw(); if (F.group !== d.v) { F.group = d.v; F.typeId = nwTypes(d.v)[0].id; } renderNw(); break;
@@ -2488,7 +2515,7 @@ document.addEventListener('change', (e) => {
   if (t.id === 'c-type') { updateCoinPreview(); return; }
   if (t.id === 'set-lockmin') { S.settings.lockMin = Number(t.value); save(); toast('Запазено'); return; }
   if (t.id === 'set-currency') { S.settings.currency = t.value; save(); render(); return; }
-  if (t.id === 'restore-file' && t.files[0]) { restoreFile(t.files[0]); t.value = ''; return; }
+  if ((t.id === 'restore-file' || t.id === 'inv-import-file') && t.files[0]) { restoreFile(t.files[0]); t.value = ''; return; }
   if (t.dataset.change === 'rule-cat') { S.rules[t.dataset.key] = t.value; save(); toast('Запазено'); return; }
   if (t.dataset.change === 'op-fund') { syncOp(); renderOp(); return; }
   if (t.dataset.change === 'fund-kind') { syncFund(); renderFund(); return; }
