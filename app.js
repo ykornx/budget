@@ -2204,6 +2204,41 @@ function nwValue(it) {
   }
   return it.amount || 0;
 }
+// Автоматична връзка с модул Инвестиции: всеки ETF/акция/крипто е отделен ред, монетите — по метал.
+// Попълва празните редове от същия вид; ред, изтрит от потребителя, не се добавя отново (NW().skip).
+function syncNwInvest() {
+  if (!S.nw) return false;
+  const nw = S.nw; nw.skip = nw.skip || [];
+  const want = [];
+  const metals = new Set();
+  for (const a of INV().assets) {
+    if (a.archived || !(invPos(a).qty > 0)) continue;
+    if (a.kind === 'metal') { const m = coinType(a.coinTypeId)?.metal; if (m) metals.add(m); continue; }
+    const typeId = a.kind === 'etf' ? 'etf' : a.kind === 'stock' ? 'stocks' : a.kind === 'crypto' ? (a.cgId === 'bitcoin' ? 'btc' : a.cgId === 'ethereum' ? 'eth' : 'crypto') : 'other-i';
+    want.push({ link: 'inv:asset:' + a.id, typeId, name: a.name + (a.symbol ? ` (${a.symbol.replace(/\..*$/, '')})` : ''), kind: a.kind });
+  }
+  for (const m of ['XAU', 'XAG']) if (metals.has(m)) want.push({ link: 'inv:metal:' + m, typeId: m === 'XAU' ? 'gold' : 'silver', name: m === 'XAU' ? 'Инвестиционно злато (монети)' : 'Инвестиционно сребро (монети)', kind: 'metal' });
+  const items = nw.items;
+  const linked = new Set(items.filter((i) => i.link).map((i) => i.link));
+  // вече свързано на по-общо ниво („всички инвестиции“ или целия вид) → не добавяме отделни редове
+  const covered = (w) => linked.has('inv') || linked.has(w.link) || linked.has('inv:kind:' + w.kind) || nw.skip.includes(w.link);
+  let changed = false;
+  for (const w of want) {
+    if (covered(w)) continue;
+    const empty = items.find((i) => i.group === 'invest' && i.typeId === w.typeId && !i.link && i.amount == null && !i.loan);
+    if (empty) Object.assign(empty, { name: w.name, link: w.link, auto: true });
+    else {
+      const at = items.map((i) => i.group).lastIndexOf('invest');
+      items.splice(at + 1, 0, { id: uid(), group: 'invest', typeId: w.typeId, name: w.name, amount: null, link: w.link, note: '', auto: true });
+    }
+    linked.add(w.link); changed = true;
+  }
+  // автоматичните редове на продадени/изтрити позиции отпадат
+  const keys = new Set(want.map((w) => w.link));
+  const before = items.length;
+  nw.items = items.filter((i) => !(i.auto && i.link && !keys.has(i.link)));
+  return changed || nw.items.length !== before;
+}
 const nwLinkLabel = (link) => nwLinkOptions().find((x) => x[0] === link)?.[1] || 'изтрита връзка';
 function nwTotals() {
   const t = { personal: 0, invest: 0, liab: 0 };
@@ -2212,6 +2247,7 @@ function nwTotals() {
   return t;
 }
 function viewNetWorth() {
+  if (syncNwInvest()) save();
   const T = nwTotals();
   const pctOf = (v, tot) => (tot > 0 ? Math.round((v / tot) * 1000) / 10 : 0);
   const section = (g) => {
@@ -2313,7 +2349,9 @@ function saveNw() {
     if (L.balance * (L.rate / 1200) >= L.payment) { toast('Вноската не покрива дори лихвата — провери числата'); return; }
     rec.loan = L; rec.amount = null;
   } else rec.loan = null;
-  if (F.id) Object.assign(NW().items.find((x) => x.id === F.id), rec); else NW().items.push({ id: uid(), ...rec });
+  const old = F.id ? NW().items.find((x) => x.id === F.id) : null;
+  if (old?.auto && rec.link !== old.link) { S.nw.skip = [...(S.nw.skip || []), old.link]; rec.auto = false; } // сменена ръчно — не я връщаме
+  if (old) Object.assign(old, rec); else NW().items.push({ id: uid(), ...rec });
   const n = F.group === 'liab' || F.id ? syncLoanRecurring(true) : 0;
   save(); closeSheet(); render(); toast(n ? `Запазено ✓ · добавени ${n} плащания за този месец` : 'Запазено ✓');
 }
@@ -3034,7 +3072,7 @@ document.addEventListener('click', (e) => {
     case 'nw-src': syncNw(); F.src = d.v; if (d.v === 'link' && !F.link) F.link = nwLinkOptions()[0]?.[0] || ''; renderNw(); break;
     case 'nw-save': saveNw(); break;
     case 'nw-del':
-      if (confirm('Да изтрия ли този ред?')) { S.nw.items = S.nw.items.filter((x) => x.id !== F.id); syncLoanRecurring(false); save(); closeSheet(); if (location.hash.startsWith('#/loan/')) location.hash = '#/networth'; render(); }
+      if (confirm('Да изтрия ли този ред?')) { const del = S.nw.items.find((x) => x.id === F.id); if (del?.auto && del.link) S.nw.skip = [...(S.nw.skip || []), del.link]; S.nw.items =S.nw.items.filter((x) => x.id !== F.id); syncLoanRecurring(false); save(); closeSheet(); if (location.hash.startsWith('#/loan/')) location.hash = '#/networth'; render(); }
       break;
     case 'new-rec': openRec(null); break;
     case 'edit-rec': openRec(d.id); break;
