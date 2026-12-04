@@ -330,6 +330,31 @@ details.field > summary { list-style-position: inside; }
 .lnt td { padding: 5px 3px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .lnt tr.paid td { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
 @media (max-width: 520px) { .lnt th:nth-child(1), .lnt td:nth-child(1) { display: none; } .lnt { font-size: 12px; } }
+/* Месечен преглед и отчети */
+.review h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 16px 0 4px; text-transform: uppercase; letter-spacing: .03em; }
+.review-pts { margin-top: 12px; display: grid; gap: 6px; font-size: 14px; }
+.review-pts > div { padding: 8px 10px; background: var(--surface-2); border-radius: 10px; }
+.review-home { border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+table.simple.mt tr.avg td { font-weight: 700; border-top: 2px solid var(--border); }
+.rate { display: inline-block; width: 36px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin-right: 6px; vertical-align: middle; }
+.rate > span { display: block; height: 100%; background: var(--savings); }
+/* Филтри в Записи */
+.filters { border-top: 1px solid var(--border); margin-top: 10px; }
+/* Сверка */
+.recon-box { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+/* Внос на извлечение */
+.stmt-list { max-height: 52vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; }
+.stmt-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.stmt-row:last-child { border-bottom: 0; }
+.stmt-row.off { opacity: .5; }
+.stmt-chk { background: none; border: 0; font-size: 20px; line-height: 1; padding: 2px 0 0; cursor: pointer; color: var(--accent); }
+.stmt-top { display: flex; gap: 8px; align-items: baseline; }
+.stmt-top .stmt-d { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.stmt-top .num { flex: none; font-weight: 600; }
+.stmt-cat { padding: 4px 8px; font-size: 13px; height: auto; width: auto; max-width: 70%; }
+.stmt-cat.guess { color: var(--muted); font-style: italic; }
+.tag { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.tag.warn { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--text); }
 
 /* Вход с парола */
 body.locked #app, body.locked #sheet-root { display: none; }
