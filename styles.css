@@ -302,6 +302,21 @@ table.simple td.num, table.simple th.num { text-align: right; }
   .xscroll { max-height: calc(100vh - 230px); }
 }
 
+/* Личен баланс */
+.nwt { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; table-layout: fixed; }
+.nwt th { font-size: 11px; color: var(--muted); font-weight: 600; padding: 4px 2px; border-bottom: 1px solid var(--border); text-align: right; }
+.nwt th:nth-child(2), .nwt td:nth-child(2) { width: 30%; }
+.nwt th:nth-child(3), .nwt td:nth-child(3) { width: 17%; }
+.nwt td { padding: 8px 2px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.nwt td.num { text-align: right; }
+.nwt tbody tr { cursor: pointer; }
+.nwt tbody tr:hover td { color: var(--accent); }
+.nwt tfoot td { font-weight: 700; border-bottom: 0; padding-top: 9px; }
+.nwn { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nws { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpis .v.pos { color: var(--income); } .kpis .v.neg { color: var(--expense); }
+details.field > summary { list-style-position: inside; }
+
 /* Вход с парола */
 body.locked #app, body.locked #sheet-root { display: none; }
 #lock { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) 16px 24px; background: var(--bg); }

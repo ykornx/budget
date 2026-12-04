@@ -398,7 +398,7 @@ const Metal = {
     return this.data.cur === cur ? this.data[metal] : null;
   },
   async refresh(force) {
-    if (this.busy || !(S.coins || []).length) return;
+    if (this.busy || !((S.coins || []).length || (S.inv?.assets || []).some((a) => a.kind === 'metal' && !a.archived))) return;
     if (!force && Date.now() - this.data.ts < 4 * 60000) return;
     this.busy = true;
     const cur = S.settings.currency || 'EUR';
@@ -812,9 +812,18 @@ function viewHome() {
       ${fundsHtml || ''}
     </div>
     ${expHtml}
+    ${wealthCard()}
     <div class="card"><div class="row between"><h2 style="margin:0">Последни записи</h2><a href="#/entries" class="small">Всички ›</a></div>
       ${recent.length ? `<ul class="list">${recent.map(recordRow).join('')}</ul>` : empty('✍️', hasData ? 'Няма записи за този период.' : 'Добави първия си запис с бутона „+“.')}
     </div>`;
+}
+
+// На телефона (където няма място в долното меню) — бърз достъп до Инвестиции и Личен баланс.
+function wealthCard() {
+  const T = invTotals(), N = nwTotals();
+  return `<div class="card only-mobile"><h2>Моите финанси</h2><ul class="list">
+    <li class="item" data-action="goto" data-href="#/invest">${badge('💹', '#2563eb')}<div class="grow"><div class="t">Инвестиции</div><div class="s">${T.cost > 0 ? plSpan(T.unreal, T.unreal / T.cost) : 'ETF, акции, злато, крипто'}</div></div><span class="num">${money(T.value)}</span></li>
+    <li class="item" data-action="goto" data-href="#/networth">${badge('⚖️', '#0f766e')}<div class="grow"><div class="t">Личен баланс</div><div class="s">нетна стойност</div></div><span class="num">${money(N.net)}</span></li></ul></div>`;
 }
 
 function filteredRecords() {
@@ -1208,7 +1217,8 @@ function saveCoinType() {
   if (id) Object.assign(S.coinTypes.find((x) => x.id === id), rec); else { id = 'my-' + uid(); S.coinTypes.push({ id, ...rec }); }
   save();
   const back = F.back;
-  if (back) openCoin(back.id, { fundId: back.fundId, typeId: id });
+  if (back?.inv) { F = { ...back.inv, coinTypeId: id }; renderInvAsset(); }
+  else if (back) openCoin(back.id, { fundId: back.fundId, typeId: id });
   else { closeSheet(); render(); }
   toast('Запазено ✓');
 }
@@ -1260,6 +1270,8 @@ function viewSettings() {
       <li class="item" data-action="goto" data-href="#/settings/categories">${badge('🗂️', '#0f766e')}<div class="grow"><div class="t">Категории</div><div class="s">Добавяне, промяна, лимити, архив</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/accounts">${badge('💵', '#15803d')}<div class="grow"><div class="t">Сметки (наличности)</div><div class="s">${esc((S.accounts || []).filter((a) => !a.archived).map((a) => a.name).join(', ') || 'няма')}</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/funds">${badge('🏦', '#1d4ed8')}<div class="grow"><div class="t">Фондове</div><div class="s">Авариен фонд, инвестиции, цели</div></div><span class="chev">›</span></li>
+      <li class="item" data-action="goto" data-href="#/invest">${badge('💹', '#2563eb')}<div class="grow"><div class="t">Инвестиции</div><div class="s">ETF, акции, злато, сребро, крипто — с цени на живо</div></div><span class="chev">›</span></li>
+      <li class="item" data-action="goto" data-href="#/networth">${badge('⚖️', '#0f766e')}<div class="grow"><div class="t">Личен баланс</div><div class="s">Активи, пасиви и нетна стойност</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/recurring">${badge('🔁', '#dc2626')}<div class="grow"><div class="t">Повтарящи се сметки</div><div class="s">${(S.recurring || []).length} сметки, добавят се всеки месец</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/coins">${badge('🪙', '#ca8a04')}<div class="grow"><div class="t">Видове монети</div><div class="s">Сребро и злато · ${COIN_CATALOG.length} готови + ${(S.coinTypes || []).length} твои</div></div><span class="chev">›</span></li>
       <li class="item" data-action="goto" data-href="#/settings/templates">${badge('⚡', '#ca8a04')}<div class="grow"><div class="t">Шаблони за бързо въвеждане</div><div class="s">${S.templates.length} шаблона</div></div><span class="chev">›</span></li>
@@ -1343,6 +1355,523 @@ function viewRules() {
     ${keys.length ? `<div class="card" style="padding:4px 14px"><ul class="list">${keys.map((k) => `<li class="item" style="cursor:default"><div class="grow t">${esc(k)}</div><select class="input" style="width:auto;max-width:55%;padding:7px 8px;font-size:14px" data-change="rule-cat" data-key="${esc(k)}">${opts(S.rules[k])}</select><button class="icon-btn" data-action="del-rule" data-key="${esc(k)}" aria-label="Изтрий">✕</button></li>`).join('')}</ul></div>` : empty('🏪', 'Няма правила.')}`;
 }
 
+// ==================== ИНВЕСТИЦИИ ====================
+// S.inv = { assets: [{ id, kind, name, symbol, cgId, coinTypeId, currency, manualPrice, note }], trades: [{ id, assetId, type: 'buy'|'sell', date, qty, price, fee, fx, note, ts }] }
+// Цените (Quotes) се пазят само на устройството, не се синхронизират.
+const INV_KINDS = {
+  etf: { label: 'ETF', icon: '📊', color: '#2563eb' },
+  stock: { label: 'Акции', icon: '📈', color: '#7c3aed' },
+  metal: { label: 'Злато и сребро', icon: '🪙', color: '#ca8a04' },
+  crypto: { label: 'Крипто', icon: '₿', color: '#ea580c' },
+  other: { label: 'Други', icon: '💼', color: '#475569' }
+};
+const CRYPTO_LIST = [['bitcoin', 'Bitcoin', 'BTC'], ['ethereum', 'Ethereum', 'ETH'], ['solana', 'Solana', 'SOL'], ['ripple', 'XRP', 'XRP'], ['binancecoin', 'BNB', 'BNB'], ['cardano', 'Cardano', 'ADA'], ['dogecoin', 'Dogecoin', 'DOGE'], ['polkadot', 'Polkadot', 'DOT'], ['litecoin', 'Litecoin', 'LTC'], ['chainlink', 'Chainlink', 'LINK'], ['avalanche-2', 'Avalanche', 'AVAX'], ['tron', 'TRON', 'TRX']];
+const POPULAR_ETFS = [['VWCE.DE', 'Vanguard FTSE All-World (Xetra)'], ['IWDA.AS', 'iShares Core MSCI World (Амстердам)'], ['EUNL.DE', 'iShares Core MSCI World (Xetra)'], ['SXR8.DE', 'iShares Core S&P 500 (Xetra)'], ['VUAA.DE', 'Vanguard S&P 500 (Xetra)'], ['CSPX.L', 'iShares Core S&P 500 (Лондон)'], ['SXRV.DE', 'iShares Nasdaq 100 (Xetra)'], ['IS3N.DE', 'iShares Core MSCI EM IMI (Xetra)']];
+const INV = () => S.inv || (S.inv = { assets: [], trades: [] });
+const invAsset = (id) => INV().assets.find((a) => a.id === id);
+const baseCur = () => S.settings.currency || 'EUR';
+const parseNum = (v) => { const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : NaN; };
+const numIn = (n) => (n == null || n === '' || !isFinite(n) ? '' : String(+Number(n).toFixed(8)).replace('.', ','));
+const fmtQty = (n) => Number(n || 0).toLocaleString('bg-BG', { maximumFractionDigits: 6 });
+const pctTxt = (x, sign = true) => (x == null || !isFinite(x) ? '' : (sign && x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x * 100).toFixed(1).replace('.', ',') + '%');
+const dmy = (s) => (s ? s.split('-').reverse().join('.') : '');
+const fmtCache2 = {};
+function fmtCcy(n, cur) {
+  cur = cur || baseCur();
+  const dec = Math.abs(n) > 0 && Math.abs(n) < 1 ? 4 : 2;
+  const k = cur + dec;
+  try { fmtCache2[k] = fmtCache2[k] || new Intl.NumberFormat('bg-BG', { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: dec }); return (n < 0 ? '−' : '') + fmtCache2[k].format(Math.abs(n)); }
+  catch { return (n < 0 ? '−' : '') + Math.abs(n).toFixed(dec).replace('.', ',') + ' ' + cur; }
+}
+const timeTxt = (ts) => (ts ? new Date(ts).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+
+const Quotes = {
+  data: { px: {}, fx: {}, fxBase: null, ts: 0 }, busy: false, error: '', lastTry: 0,
+  async load() { const d = await Store.get('quotes').catch(() => null); if (d) this.data = { px: {}, fx: {}, ...d }; },
+  key(a) { return a.kind === 'crypto' ? 'c:' + a.cgId : a.kind === 'etf' || a.kind === 'stock' ? 'y:' + (a.symbol || '').toUpperCase() : null; },
+  // Yahoo Finance не позволява заявки директно от браузъра, затова минаваме през безплатен посредник (с резервен).
+  proxies: [(u) => 'https://r.jina.ai/' + u, (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u)],
+  async yahoo(url) {
+    let last;
+    for (const mk of this.proxies) {
+      const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 12000);
+      try {
+        const r = await fetch(mk(url), { signal: ac.signal, cache: 'no-store' });
+        if (!r.ok) throw new Error('отговор ' + r.status);
+        const t = await r.text(); const i = t.indexOf('{');
+        if (i < 0) throw new Error('празен отговор');
+        return JSON.parse(t.slice(i, t.lastIndexOf('}') + 1));
+      } catch (e) { last = e; } finally { clearTimeout(tm); }
+    }
+    throw last || new Error('няма връзка');
+  },
+  async chart(sym) {
+    const j = await this.yahoo(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=1d&_=${Date.now()}`);
+    const m = j?.chart?.result?.[0]?.meta;
+    if (!m || !(m.regularMarketPrice > 0)) throw new Error(j?.chart?.error?.description || 'няма такъв тикер');
+    let p = m.regularMarketPrice, prev = m.chartPreviousClose ?? m.previousClose ?? null, cur = m.currency || 'USD';
+    if (cur === 'GBp' || cur === 'GBX') { p /= 100; if (prev) prev /= 100; cur = 'GBP'; }
+    return { p, prev, cur, name: m.longName || m.shortName || sym, ex: m.fullExchangeName || m.exchangeName || '', t: (m.regularMarketTime || 0) * 1000, ts: Date.now() };
+  },
+  async search(q) {
+    const j = await this.yahoo(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0&_=${Date.now()}`);
+    return (j.quotes || []).filter((x) => x.symbol && ['ETF', 'EQUITY', 'MUTUALFUND'].includes(x.quoteType)).map((x) => ({ symbol: x.symbol, name: x.longname || x.shortname || x.symbol, ex: x.exchDisp || x.exchange || '', type: x.quoteType }));
+  },
+  // Цена на актива във валутата на актива: { p, prev, cur, ts, manual }
+  price(a) {
+    if (a.kind === 'metal') {
+      const t = coinType(a.coinTypeId); const mp = t && Metal.price(t.metal);
+      if (mp) return { p: (fineGrams(t) / OZ) * mp, cur: baseCur(), ts: Metal.data.ts, prev: null };
+    } else {
+      const k = this.key(a), q = k && this.data.px[k];
+      if (q && q.p > 0) return q;
+    }
+    if (a.manualPrice > 0) return { p: a.manualPrice, cur: a.currency || baseCur(), manual: true, ts: a.manualDate ? parseD(a.manualDate).getTime() : 0, prev: null };
+    return null;
+  },
+  // Колко от основната валута струва 1 единица от cur (по последния курс)
+  fx(cur) {
+    if (!cur || cur === baseCur()) return 1;
+    return this.data.fxBase === baseCur() ? this.data.fx[cur] || null : null;
+  },
+  async histFx(date, cur) {
+    const base = baseCur();
+    if (!cur || cur === base) return 1;
+    try {
+      const r = await fetch(`https://api.frankfurter.dev/v1/${date}?from=${cur}&to=${base}`);
+      const j = await r.json(); return j?.rates?.[base] || null;
+    } catch { return null; }
+  },
+  async refresh(force) {
+    const assets = INV().assets.filter((a) => !a.archived);
+    if (this.busy || !assets.length) return;
+    if (!force && Date.now() - this.lastTry < 4 * 60000) return;
+    this.busy = true; this.lastTry = Date.now();
+    const base = baseCur(), errs = [];
+    if (!F) render();
+    try {
+      // ETF и акции
+      const syms = [...new Set(assets.filter((a) => (a.kind === 'etf' || a.kind === 'stock') && a.symbol).map((a) => a.symbol.toUpperCase()))];
+      let i = 0;
+      const worker = async () => { while (i < syms.length) { const s = syms[i++]; try { this.data.px['y:' + s] = await this.chart(s); } catch (e) { errs.push(s); } } };
+      await Promise.all([worker(), worker(), worker()]);
+      // Крипто (CoinGecko)
+      const ids = [...new Set(assets.filter((a) => a.kind === 'crypto' && a.cgId).map((a) => a.cgId))];
+      if (ids.length) {
+        try {
+          const vs = base.toLowerCase();
+          const r = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids.map(encodeURIComponent).join(',')}&vs_currencies=${vs}&include_24hr_change=true`, { cache: 'no-store' });
+          const j = await r.json();
+          for (const id of ids) {
+            const p = j?.[id]?.[vs]; if (!(p > 0)) { errs.push(id); continue; }
+            const ch = j[id][vs + '_24h_change'];
+            this.data.px['c:' + id] = { p, prev: isFinite(ch) ? p / (1 + ch / 100) : null, cur: base, ts: Date.now() };
+          }
+        } catch { errs.push('крипто'); }
+      }
+      // Валутни курсове (ЕЦБ, през Frankfurter)
+      const curs = [...new Set([...assets.map((a) => this.price(a)?.cur || a.currency), ...Object.values(this.data.px).map((q) => q.cur)].filter((c) => c && c !== base))];
+      if (curs.length) {
+        try {
+          const r = await fetch(`https://api.frankfurter.dev/v1/latest?from=${base}&to=${curs.join(',')}`, { cache: 'no-store' });
+          const j = await r.json();
+          if (this.data.fxBase !== base) this.data.fx = {};
+          for (const c of curs) if (j?.rates?.[c] > 0) this.data.fx[c] = 1 / j.rates[c];
+          this.data.fxBase = base;
+        } catch { errs.push('валутни курсове'); }
+      }
+      if (assets.some((a) => a.kind === 'metal')) await Metal.refresh(force);
+      this.data.ts = Date.now();
+      this.error = errs.length ? 'не се обновиха: ' + errs.join(', ') : '';
+      await Store.set('quotes', this.data);
+    } catch (e) { this.error = e.message || 'няма връзка'; }
+    finally { this.busy = false; }
+    if (!F) render();
+  }
+};
+
+// Позиция по метода на средната цена. Сумите са в основната валута.
+function invPos(a) {
+  const tr = INV().trades.filter((t) => t.assetId === a.id).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : (x.ts || 0) - (y.ts || 0)));
+  const cur = a.currency || baseCur();
+  let qty = 0, cost = 0, costC = 0, realized = 0, fees = 0, missingFx = false;
+  for (const t of tr) {
+    let fx = cur === baseCur() ? 1 : t.fx || Quotes.fx(cur);
+    if (!fx) { fx = 1; missingFx = true; }
+    const fee = t.fee || 0;
+    fees += fee * fx;
+    if (t.type === 'sell') {
+      const q = Math.min(t.qty, qty);
+      const avg = qty ? cost / qty : 0, avgC = qty ? costC / qty : 0;
+      realized += (q * t.price - fee) * fx - avg * q;
+      cost -= avg * q; costC -= avgC * q; qty -= q;
+      if (qty < 1e-9) { qty = 0; cost = 0; costC = 0; }
+    } else { qty += t.qty; cost += (t.qty * t.price + fee) * fx; costC += t.qty * t.price + fee; }
+  }
+  const pr = Quotes.price(a);
+  const fxNow = pr ? Quotes.fx(pr.cur) : null;
+  const value = pr && fxNow ? qty * pr.p * fxNow : null;
+  const unreal = value !== null ? value - cost : null;
+  const day = pr && pr.prev && fxNow ? qty * (pr.p - pr.prev) * fxNow : null;
+  return { qty, cost, avgC: qty ? costC / qty : 0, realized, fees, value, unreal, unrealPct: unreal !== null && cost > 0 ? unreal / cost : null, day, dayPct: pr && pr.prev ? pr.p / pr.prev - 1 : null, pr, trades: tr, missingFx, cur };
+}
+const posValue = (p) => (p.value !== null ? p.value : p.cost); // без цена → по вложеното
+function invTotals(pred = () => true) {
+  const t = { value: 0, cost: 0, unreal: 0, realized: 0, day: 0, noPrice: 0, byKind: {} };
+  for (const a of INV().assets) {
+    if (a.archived || !pred(a)) continue;
+    const p = invPos(a);
+    t.realized += p.realized;
+    if (!p.qty) continue;
+    const v = posValue(p);
+    t.value += v; t.cost += p.cost;
+    if (p.value !== null) t.unreal += p.unreal; else t.noPrice++;
+    if (p.day) t.day += p.day;
+    t.byKind[a.kind] = (t.byKind[a.kind] || 0) + v;
+  }
+  return t;
+}
+const assetIcon = (a) => (a.kind === 'metal' ? (coinType(a.coinTypeId)?.metal === 'XAU' ? '🥇' : '🥈') : INV_KINDS[a.kind]?.icon || '💼');
+const assetSub = (a) => (a.kind === 'etf' || a.kind === 'stock' ? a.symbol : a.kind === 'crypto' ? (CRYPTO_LIST.find((c) => c[0] === a.cgId)?.[2] || a.cgId) : a.kind === 'metal' ? METALS[coinType(a.coinTypeId)?.metal] || '' : 'ръчна цена');
+const plSpan = (v, p) => (v === null || v === undefined ? '' : `<span class="${v >= 0 ? 'pos' : 'neg'}">${money(v, true)}${p !== null && p !== undefined ? ' · ' + pctTxt(p) : ''}</span>`);
+
+function viewInvest() {
+  if (Date.now() - Quotes.lastTry > 4 * 60000) setTimeout(() => Quotes.refresh(), 0);
+  const all = INV().assets.filter((a) => !a.archived);
+  const rows = all.map((a) => ({ a, p: invPos(a) }));
+  const open = rows.filter((x) => x.p.qty > 0), closed = rows.filter((x) => !x.p.qty);
+  const T = invTotals();
+  const upd = Quotes.busy ? 'Обновяване на цените…' : Quotes.data.ts ? 'Цени: ' + timeTxt(Quotes.data.ts) : '';
+  const row = ({ a, p }) => `<li class="item" data-action="goto" data-href="#/invest/${a.id}">${badge(assetIcon(a), INV_KINDS[a.kind].color)}<div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${esc(assetSub(a))} · ${fmtQty(p.qty)} бр.${p.qty ? ' · ср. ' + fmtCcy(p.avgC, p.cur) : ''}${p.pr?.manual ? ' · ръчна цена' : ''}</div></div>
+    <div class="right"><div class="num" style="font-weight:700">${p.qty ? money(posValue(p)) : '—'}</div><div class="small num">${p.qty ? (p.value !== null ? plSpan(p.unreal, p.unrealPct) : '<span class="muted">няма цена</span>') : `<span class="muted">реализ.</span> ${plSpan(p.realized)}`}</div></div></li>`;
+  const kinds = Object.keys(INV_KINDS).filter((k) => open.some((x) => x.a.kind === k));
+  return `<div class="header"><h1>Инвестиции</h1><span class="row" style="gap:6px">${all.length ? `<button class="icon-btn" data-action="inv-refresh" aria-label="Обнови цените">🔄</button>` : ''}<button class="btn sm primary" data-action="inv-new">＋ Позиция</button></span></div>
+    ${all.length ? `<div class="card"><div class="muted small">Текуща стойност на портфейла</div><div class="big num">${money(T.value)}</div>
+      <div class="small">Вложено ${money(T.cost)} · ${T.cost > 0 ? plSpan(T.unreal, T.unreal / T.cost) : plSpan(T.unreal)}${T.noPrice ? ` <span class="muted">(${T.noPrice} без цена)</span>` : ''}</div>
+      ${T.day ? `<div class="small">Днес ${plSpan(T.day, T.value - T.day > 0 ? T.day / (T.value - T.day) : null)}</div>` : ''}
+      ${T.realized ? `<div class="small">Реализирана печалба/загуба ${plSpan(T.realized)}</div>` : ''}
+      <div class="small muted" style="margin-top:4px">${esc(upd)}</div>
+      ${Quotes.error && !Quotes.busy ? `<div class="warnbox">⚠️ Някои цени ${esc(Quotes.error)}. Показват се последните известни.</div>` : ''}
+      ${T.value > 0 && kinds.length > 1 ? `<div style="margin-top:10px">${kinds.map((k) => { const v = T.byKind[k] || 0; return `<div class="row between small" style="padding:3px 0"><span>${INV_KINDS[k].icon} ${INV_KINDS[k].label}</span><span class="num">${money(v)} <span class="muted">· ${Math.round((v / T.value) * 100)}%</span></span></div><div class="bar sav" style="margin:0 0 4px;height:5px"><span style="width:${(v / T.value) * 100}%;background:${INV_KINDS[k].color}"></span></div>`; }).join('')}</div>` : ''}
+    </div>` : ''}
+    ${kinds.map((k) => `<div class="card"><h2>${INV_KINDS[k].icon} ${INV_KINDS[k].label}</h2><ul class="list">${open.filter((x) => x.a.kind === k).map(row).join('')}</ul></div>`).join('')}
+    ${closed.length ? `<h3>Затворени позиции и без покупки</h3><div class="card" style="padding:4px 14px"><ul class="list">${closed.map(row).join('')}</ul></div>` : ''}
+    ${!all.length ? `<div class="card">${empty('💹', 'Още нямаш записани инвестиции.<br>Добави ETF, акция, злато, сребро или крипто с бутона „＋ Позиция“.')}</div>` : ''}
+    <p class="hint">Цените се обновяват автоматично на около 5 минути: ETF и акции от Yahoo Finance (по реалния тикер, напр. VWCE.DE), крипто от CoinGecko, злато и сребро от gold-api.com, валутните курсове от ЕЦБ. Борсовите цени може да са със закъснение до 15 мин. Печалбата/загубата е по метода на средната цена, с включени такси.</p>`;
+}
+
+function viewInvAsset(id) {
+  const a = invAsset(id);
+  if (!a) return empty('❔', 'Позицията не е намерена. <a href="#/invest">Назад</a>');
+  const p = invPos(a), pr = p.pr;
+  const k = INV_KINDS[a.kind];
+  const live = Quotes.data.px[Quotes.key(a)];
+  const kpi = (l, v, cls = '') => `<div class="kpi"><div class="k">${l}</div><div class="v num ${cls}">${v}</div></div>`;
+  return `<div class="header"><a href="#/invest" class="link-btn" style="text-decoration:none">‹ Инвестиции</a><button class="btn sm" data-action="inv-edit" data-id="${a.id}">Редактирай</button></div>
+    <div class="row" style="margin-top:8px">${badge(assetIcon(a), k.color)}<div class="grow" style="min-width:0"><h1 style="margin:0">${esc(a.name)}</h1><div class="small muted">${k.label} · ${esc(assetSub(a))}${live?.ex ? ' · ' + esc(live.ex) : ''}${a.currency && a.currency !== baseCur() ? ' · в ' + esc(a.currency) : ''}</div></div></div>
+    <div class="card"><div class="row between"><span class="muted small">${pr?.manual ? 'Ръчно въведена цена' : 'Текуща цена'}</span>${a.kind !== 'other' ? `<button class="icon-btn" data-action="inv-refresh" aria-label="Обнови">🔄</button>` : ''}</div>
+      <div class="big num">${pr ? fmtCcy(pr.p, pr.cur) : '—'}</div>
+      ${p.dayPct !== null ? `<div class="small">Днес <span class="${p.dayPct >= 0 ? 'pos' : 'neg'}">${pctTxt(p.dayPct)}</span>${p.day ? ' · ' + plSpan(p.day) : ''}</div>` : ''}
+      <div class="small muted">${Quotes.busy ? 'Обновяване…' : pr?.ts ? (pr.manual ? 'към ' : 'обновена ') + esc(timeTxt(pr.ts)) : ''}${pr && pr.cur !== baseCur() && Quotes.fx(pr.cur) ? ` · 1 ${esc(pr.cur)} = ${fmtCcy(Quotes.fx(pr.cur))}` : ''}</div>
+      ${!pr ? `<div class="warnbox">⚠️ Няма цена. ${a.kind === 'other' ? 'Въведи текуща цена от „Редактирай“.' : 'Провери тикера или въведи ръчна цена от „Редактирай“.'}</div>` : ''}
+    </div>
+    <div class="card"><h2>Позиция</h2>
+      <div class="kpis">${kpi('Количество', fmtQty(p.qty))}${kpi('Средна цена', p.qty ? fmtCcy(p.avgC, p.cur) : '—')}${kpi('Вложено', money(p.cost))}
+        ${kpi('Стойност', p.value !== null ? money(p.value) : '—')}${kpi('Печалба / загуба', p.unreal !== null && p.qty ? money(p.unreal, true) : '—', p.unreal >= 0 ? 'pos' : 'neg')}${kpi('Доходност', p.unrealPct !== null && p.qty ? pctTxt(p.unrealPct) : '—', p.unrealPct >= 0 ? 'pos' : 'neg')}
+        ${p.realized ? kpi('Реализирана', money(p.realized, true), p.realized >= 0 ? 'pos' : 'neg') : ''}${p.fees ? kpi('Такси общо', money(p.fees)) : ''}</div>
+      ${p.missingFx ? `<p class="hint">Няма валутен курс — сумите са приблизителни, докато се обнови.</p>` : ''}
+      <div class="row wrap" style="margin-top:12px;gap:6px"><button class="btn sm primary" data-action="inv-trade" data-id="${a.id}" data-type="buy">＋ Покупка</button>${p.qty ? `<button class="btn sm" data-action="inv-trade" data-id="${a.id}" data-type="sell">− Продажба</button>` : ''}</div>
+    </div>
+    <div class="card"><h2>Сделки</h2>${p.trades.length ? `<ul class="list">${[...p.trades].reverse().map((t) => {
+      const tot = t.type === 'sell' ? t.qty * t.price - (t.fee || 0) : t.qty * t.price + (t.fee || 0);
+      const fx = p.cur === baseCur() ? 1 : t.fx || Quotes.fx(p.cur);
+      return `<li class="item" data-action="inv-edit-trade" data-id="${t.id}"><div class="grow"><div class="t">${t.type === 'sell' ? 'Продажба' : 'Покупка'} · ${fmtQty(t.qty)} × ${fmtCcy(t.price, p.cur)}</div><div class="s">${dmy(t.date)}${t.fee ? ' · такса ' + fmtCcy(t.fee, p.cur) : ''}${t.note ? ' · ' + esc(t.note) : ''}</div></div>
+        <div class="right"><div class="num ${t.type === 'sell' ? 'pos' : ''}">${t.type === 'sell' ? '+' : ''}${fmtCcy(tot, p.cur)}</div>${p.cur !== baseCur() && fx ? `<div class="small muted num">≈ ${money(tot * fx)}</div>` : ''}</div></li>`;
+    }).join('')}</ul>` : empty('🧾', 'Още няма сделки. Добави покупка.')}</div>
+    ${a.note ? `<p class="hint">📝 ${esc(a.note)}</p>` : ''}`;
+}
+
+// --- Формуляр: позиция (актив) ---
+function openInvAsset(id, preset = {}) {
+  const a = id ? invAsset(id) : null;
+  F = { form: 'invAsset', id: a?.id || null, kind: preset.kind || a?.kind || 'etf', name: a?.name || '', symbol: a?.symbol || '', cgId: a?.cgId || 'bitcoin', cgOther: '', coinTypeId: preset.coinTypeId || a?.coinTypeId || '', currency: a?.currency || '', manualPrice: a?.manualPrice ? numIn(a.manualPrice) : '', note: a?.note || '', results: null, searching: false, checking: false };
+  if (a?.kind === 'crypto' && !CRYPTO_LIST.some((c) => c[0] === a.cgId)) { F.cgOther = a.cgId; F.cgId = '__other'; }
+  renderInvAsset();
+}
+function syncInvAsset() {
+  if (!F || F.form !== 'invAsset') return;
+  const v = (s, k) => { const el = $(s); if (el) F[k] = el.value; };
+  v('#ia-name', 'name'); v('#ia-symbol', 'symbol'); v('#ia-cg', 'cgId'); v('#ia-cgother', 'cgOther'); v('#ia-coin', 'coinTypeId'); v('#ia-manual', 'manualPrice'); v('#ia-note', 'note'); v('#ia-cur', 'currency');
+}
+function renderInvAsset() {
+  const k = F.kind;
+  let body = '';
+  if (k === 'etf' || k === 'stock') {
+    body = `<label class="field"><span>Тикер или име</span><div class="row" style="gap:6px"><input class="input grow" id="ia-symbol" value="${esc(F.symbol)}" placeholder="${k === 'etf' ? 'напр. VWCE.DE или Vanguard All-World' : 'напр. AAPL или Apple'}" autocapitalize="characters" autocomplete="off"><button class="btn" data-action="inv-search">${F.searching ? '…' : 'Търси'}</button></div></label>
+      <p class="hint">Тикерът е като в Yahoo Finance — с наставка за борсата: <b>.DE</b> Xetra, <b>.AS</b> Амстердам, <b>.L</b> Лондон, <b>.MI</b> Милано, без наставка — САЩ.</p>
+      ${F.results ? (F.results.length ? `<div class="card" style="padding:2px 12px;margin-top:8px"><ul class="list">${F.results.map((r) => `<li class="item" data-action="inv-pick" data-sym="${esc(r.symbol)}" data-name="${esc(r.name)}"><div class="grow"><div class="t">${esc(r.symbol)}</div><div class="s">${esc(r.name)} · ${esc(r.ex)}${r.type === 'ETF' ? ' · ETF' : ''}</div></div><span class="chev">›</span></li>`).join('')}</ul></div>` : '<p class="small muted">Нищо не е намерено.</p>') : ''}
+      ${k === 'etf' && !F.results ? `<div class="field"><span>Популярни</span><div class="chips">${POPULAR_ETFS.map(([s, n]) => `<button class="chip ${F.symbol.toUpperCase() === s ? 'on' : ''}" data-action="inv-pick" data-sym="${s}" data-name="" title="${esc(n)}">${s}</button>`).join('')}</div></div>` : ''}`;
+  } else if (k === 'crypto') {
+    body = `<label class="field"><span>Криптовалута</span><select class="input" id="ia-cg" data-change="inv-cg">${CRYPTO_LIST.map(([id, n, s]) => `<option value="${id}" ${F.cgId === id ? 'selected' : ''}>${esc(n)} (${s})</option>`).join('')}<option value="__other" ${F.cgId === '__other' ? 'selected' : ''}>Друга…</option></select></label>
+      ${F.cgId === '__other' ? `<label class="field"><span>Код в CoinGecko</span><input class="input" id="ia-cgother" value="${esc(F.cgOther)}" placeholder="напр. pepe (от адреса coingecko.com/bg/монети/…)"></label>` : ''}`;
+  } else if (k === 'metal') {
+    body = `<label class="field"><span>Монета или кюлче</span><select class="input" id="ia-coin"><option value="">— избери —</option>${coinTypeOptions(F.coinTypeId)}</select></label>
+      <button type="button" class="link-btn small" data-action="inv-new-coin-type" style="margin-top:6px">＋ Моят вид не е в списъка</button>
+      <p class="hint">Количеството в сделките е брой монети/кюлчета. Цената се смята от теглото, пробата и борсовата цена на метала.</p>`;
+  }
+  const needName = k === 'other' || k === 'etf' || k === 'stock';
+  openSheet(`${sheetHead(F.id ? 'Позиция' : 'Нова позиция')}
+    <div class="field"><span>Вид</span>${seg('inv-kind', k, [['etf', 'ETF'], ['stock', 'Акция'], ['metal', 'Злато/сребро'], ['crypto', 'Крипто'], ['other', 'Друго']])}</div>
+    ${body}
+    ${needName ? `<label class="field"><span>Име${k === 'other' ? '' : ' (попълва се само)'}</span><input class="input" id="ia-name" value="${esc(F.name)}" placeholder="${k === 'other' ? 'напр. Облигации, P2P, дял в бизнес' : ''}"></label>` : ''}
+    ${k === 'other' ? `<label class="field"><span>Текуща цена за 1 бр.</span><input class="input num" id="ia-manual" inputmode="decimal" value="${esc(F.manualPrice)}" placeholder="0,00"></label>
+      <label class="field"><span>Валута</span><select class="input" id="ia-cur">${[baseCur(), 'EUR', 'USD', 'GBP', 'CHF', 'BGN'].filter((c, i, l) => l.indexOf(c) === i).map((c) => `<option ${c === (F.currency || baseCur()) ? 'selected' : ''}>${c}</option>`).join('')}</select></label>`
+    : k !== 'metal' ? `<details class="field"><summary class="small muted" style="cursor:pointer">Ръчна цена (ако няма връзка с борсата)</summary><input class="input num" id="ia-manual" inputmode="decimal" value="${esc(F.manualPrice)}" placeholder="само при нужда" style="margin-top:6px"></details>` : ''}
+    <label class="field"><span>Бележка (по желание)</span><input class="input" id="ia-note" value="${esc(F.note)}" placeholder="напр. брокер Trading 212, IBKR, Revolut"></label>
+    <div class="sheet-actions">${F.id ? '<button class="btn danger" data-action="inv-del">Изтрий</button>' : ''}<button class="btn primary" data-action="inv-save" ${F.checking ? 'disabled' : ''}>${F.checking ? 'Проверка…' : F.id ? 'Запази' : 'Напред'}</button></div>`);
+}
+async function invSearch() {
+  syncInvAsset();
+  const q = F.symbol.trim(); if (!q) { toast('Напиши тикер или име'); return; }
+  F.searching = true; renderInvAsset();
+  try { F.results = await Quotes.search(q); } catch { toast('Търсенето не успя — опитай пак или въведи тикера директно'); F.results = null; }
+  if (F?.form !== 'invAsset') return;
+  F.searching = false; renderInvAsset();
+}
+async function saveInvAsset() {
+  syncInvAsset();
+  const k = F.kind;
+  const rec = { kind: k, note: F.note.trim(), manualPrice: null, symbol: '', cgId: '', coinTypeId: '' };
+  const mp = parseNum(F.manualPrice);
+  if (mp > 0) { rec.manualPrice = mp; rec.manualDate = today(); }
+  if (k === 'etf' || k === 'stock') {
+    const sym = F.symbol.trim().toUpperCase().replace(/\s+/g, '');
+    if (!sym) { toast('Въведи тикер'); return; }
+    rec.symbol = sym; rec.name = F.name.trim();
+    const old = F.id && invAsset(F.id);
+    if (!old || old.symbol !== sym || !old.currency) {
+      F.checking = true; renderInvAsset();
+      try {
+        const q = await Quotes.chart(sym);
+        Quotes.data.px['y:' + sym] = q; Store.set('quotes', Quotes.data);
+        rec.currency = q.cur; if (!rec.name) rec.name = q.name;
+      } catch (e) {
+        F.checking = false; renderInvAsset();
+        if (!confirm(`Не успях да взема цена за „${sym}“ (${e.message || 'няма връзка'}).\n\nПровери тикера (напр. VWCE.DE). Да го запазя ли все пак? Тогава въведи ръчна цена.`)) return;
+        rec.currency = old?.currency || baseCur();
+      }
+      if (F?.form !== 'invAsset') return;
+      F.checking = false;
+    } else rec.currency = old.currency;
+    rec.name = rec.name || sym;
+  } else if (k === 'crypto') {
+    const id = F.cgId === '__other' ? F.cgOther.trim().toLowerCase() : F.cgId;
+    if (!id) { toast('Избери криптовалута'); return; }
+    rec.cgId = id; rec.currency = baseCur();
+    rec.name = CRYPTO_LIST.find((c) => c[0] === id)?.[1] || id;
+  } else if (k === 'metal') {
+    const t = coinType(F.coinTypeId);
+    if (!t) { toast('Избери монета или кюлче'); return; }
+    rec.coinTypeId = t.id; rec.currency = baseCur(); rec.name = t.name;
+  } else {
+    rec.name = F.name.trim(); rec.currency = F.currency || baseCur();
+    if (!rec.name) { toast('Въведи име'); return; }
+    if (!(mp > 0)) { toast('Въведи текуща цена'); return; }
+  }
+  const isNew = !F.id;
+  let id = F.id;
+  if (id) Object.assign(invAsset(id), rec); else { id = uid(); INV().assets.push({ id, ...rec }); }
+  save();
+  if (isNew) { UI.afterNav = () => openInvTrade(null, { assetId: id, type: 'buy' }); location.hash = '#/invest/' + id; toast('Сега въведи покупката'); }
+  else { closeSheet(); render(); toast('Запазено ✓'); }
+  Quotes.refresh(true);
+}
+
+// --- Формуляр: сделка ---
+function openInvTrade(id, preset = {}) {
+  const t = id ? INV().trades.find((x) => x.id === id) : null;
+  const a = invAsset(t?.assetId || preset.assetId);
+  const pr = a && Quotes.price(a);
+  F = { form: 'invTrade', id: t?.id || null, assetId: a.id, type: t?.type || preset.type || 'buy', date: t?.date || today(), qty: t ? numIn(t.qty) : '', price: t ? numIn(t.price) : pr && !pr.manual ? numIn(+pr.p.toFixed(pr.p < 1 ? 6 : 2)) : '', fee: t?.fee ? numIn(t.fee) : '', note: t?.note || '', saving: false };
+  renderInvTrade();
+}
+function syncInvTrade() {
+  if (!F || F.form !== 'invTrade') return;
+  F.date = $('#it-date')?.value ?? F.date; F.qty = $('#it-qty')?.value ?? F.qty; F.price = $('#it-price')?.value ?? F.price; F.fee = $('#it-fee')?.value ?? F.fee; F.note = $('#it-note')?.value ?? F.note;
+}
+function renderInvTrade() {
+  const a = invAsset(F.assetId), cur = a.currency || baseCur();
+  const avail = invPos(a).qty + (F.id && INV().trades.find((x) => x.id === F.id)?.type === 'sell' ? INV().trades.find((x) => x.id === F.id).qty : 0) - (F.id && INV().trades.find((x) => x.id === F.id)?.type === 'buy' ? INV().trades.find((x) => x.id === F.id).qty : 0);
+  const unit = a.kind === 'metal' ? 'бр. монети/кюлчета' : a.kind === 'crypto' ? 'монети (напр. 0,05)' : 'дялове/акции';
+  openSheet(`${sheetHead(F.id ? 'Сделка' : F.type === 'sell' ? 'Продажба' : 'Покупка')}
+    <p class="small muted" style="margin:0">${esc(a.name)}${a.symbol ? ' · ' + esc(a.symbol) : ''}</p>
+    <div class="field">${seg('inv-ttype', F.type, [['buy', 'Покупка'], ['sell', 'Продажба']])}</div>
+    <label class="field"><span>Дата</span><input class="input" id="it-date" type="date" value="${esc(F.date)}"></label>
+    <label class="field"><span>Количество (${unit})</span><input class="input num" id="it-qty" inputmode="decimal" value="${esc(F.qty)}" placeholder="0"></label>
+    ${F.type === 'sell' ? `<p class="hint">Налични: ${fmtQty(Math.max(0, avail))}</p>` : ''}
+    <label class="field"><span>Цена за 1 бр. (${esc(cur)})</span><input class="input num" id="it-price" inputmode="decimal" value="${esc(F.price)}" placeholder="0,00"></label>
+    <label class="field"><span>Такси и комисионни (${esc(cur)}, общо за сделката)</span><input class="input num" id="it-fee" inputmode="decimal" value="${esc(F.fee)}" placeholder="0,00"></label>
+    <label class="field"><span>Бележка (по желание)</span><input class="input" id="it-note" value="${esc(F.note)}"></label>
+    <div class="hint" id="it-preview"></div>
+    <div class="sheet-actions">${F.id ? '<button class="btn danger" data-action="inv-del-trade">Изтрий</button>' : ''}<button class="btn primary" data-action="inv-save-trade" ${F.saving ? 'disabled' : ''}>${F.saving ? 'Запазване…' : 'Запази'}</button></div>`);
+  updateTradePreview();
+}
+function updateTradePreview() {
+  const el = $('#it-preview'); if (!el || !F || F.form !== 'invTrade') return;
+  const a = invAsset(F.assetId), cur = a.currency || baseCur();
+  const q = parseNum($('#it-qty').value), p = parseNum($('#it-price').value), fee = parseNum($('#it-fee').value) || 0;
+  if (!(q > 0) || !(p >= 0)) { el.textContent = ''; return; }
+  const tot = F.type === 'sell' ? q * p - fee : q * p + fee;
+  const fx = Quotes.fx(cur);
+  el.innerHTML = `${F.type === 'sell' ? 'Получаваш' : 'Общо платено'}: <b class="num">${fmtCcy(tot, cur)}</b>${cur !== baseCur() && fx ? ` ≈ <b class="num">${money(tot * fx)}</b> (курсът към датата на сделката се взима автоматично)` : ''}`;
+}
+async function saveInvTrade() {
+  syncInvTrade();
+  const a = invAsset(F.assetId), cur = a.currency || baseCur();
+  const qty = parseNum(F.qty), price = parseNum(F.price), fee = parseNum(F.fee) || 0;
+  if (!(qty > 0)) { toast('Въведи количество'); return; }
+  if (!(price >= 0) || isNaN(price)) { toast('Въведи цена'); return; }
+  if (!F.date) { toast('Въведи дата'); return; }
+  if (F.type === 'sell') {
+    const others = INV().trades.filter((t) => t.assetId === a.id && t.id !== F.id);
+    const have = others.reduce((s, t) => s + (t.type === 'sell' ? -t.qty : t.qty), 0);
+    if (qty > have + 1e-9) { toast(`Имаш само ${fmtQty(have)} бр.`); return; }
+  }
+  const old = F.id && INV().trades.find((x) => x.id === F.id);
+  let fx = null;
+  if (cur !== baseCur()) {
+    if (old && old.date === F.date && old.fx) fx = old.fx;
+    else { F.saving = true; renderInvTrade(); fx = (await Quotes.histFx(F.date, cur)) || Quotes.fx(cur); if (F?.form !== 'invTrade') return; F.saving = false; }
+  }
+  const rec = { assetId: a.id, type: F.type, date: F.date, qty, price, fee, fx, note: F.note.trim() };
+  if (old) Object.assign(old, rec); else INV().trades.push({ id: uid(), ts: Date.now(), ...rec });
+  save(); closeSheet(); render(); toast('Запазено ✓');
+}
+
+// ==================== ЛИЧЕН БАЛАНС ====================
+// S.nw = { items: [{ id, group: 'personal'|'invest'|'liab', typeId, name, amount|null, link, note }], types: [{ id, group, name, icon }] }
+const NW_GROUPS = { personal: 'Лични активи', invest: 'Инвестиционни активи', liab: 'Лични пасиви' };
+const NW_TYPES = [
+  ['home', 'personal', 'Жилище', '🏠'], ['car', 'personal', 'Автомобил', '🚗'], ['furniture', 'personal', 'Обзавеждане и техника', '🛋️'], ['house', 'personal', 'Вила / селска къща', '🏡'], ['land', 'personal', 'Парцел / земя', '🌾'], ['other-p', 'personal', 'Друго имущество', '📦'],
+  ['deposit', 'invest', 'Банков депозит', '🏦'], ['stocks', 'invest', 'Акции', '📈'], ['etf', 'invest', 'ETF', '📊'], ['gold', 'invest', 'Инвестиционно злато', '🥇'], ['silver', 'invest', 'Инвестиционно сребро', '🥈'], ['btc', 'invest', 'Биткойн', '₿'], ['eth', 'invest', 'Етериум', '💠'], ['crypto', 'invest', 'Друга криптовалута', '🪙'], ['other-i', 'invest', 'Друга инвестиция', '💼'],
+  ['mortgage', 'liab', 'Ипотечен кредит', '🏠'], ['consumer', 'liab', 'Потребителски кредит', '💳'], ['leasing', 'liab', 'Стоки на изплащане', '🛒'], ['friend', 'liab', 'Заем към приятел', '🤝'], ['card', 'liab', 'Кредитна карта', '💳'], ['other-l', 'liab', 'Друг пасив', '📄']
+].map(([id, group, name, icon]) => ({ id, group, name, icon, builtin: true }));
+const NW = () => S.nw || { items: [], types: [] }; // създава се (с началните редове) от initNetWorth()
+const nwTypes = (group) => [...NW_TYPES, ...NW().types].filter((t) => !group || t.group === group);
+const nwType = (id) => [...NW_TYPES, ...NW().types].find((t) => t.id === id);
+function initNetWorth() {
+  if (S.nw) return false;
+  const it = (group, typeId, name) => ({ id: uid(), group, typeId, name, amount: null, link: '', note: '' });
+  S.nw = { types: [], items: [
+    it('personal', 'home', 'Апартамент, в който се живее'), it('personal', 'car', 'Автомобил 1'), it('personal', 'car', 'Автомобил 2'), it('personal', 'furniture', 'Обзавеждане и техника'), it('personal', 'house', 'Селска къща'), it('personal', 'land', 'Наследствен парцел'),
+    it('invest', 'deposit', 'Банков депозит'), it('invest', 'stocks', 'Акции'), it('invest', 'etf', 'ETF 1'), it('invest', 'etf', 'ETF 2'), it('invest', 'gold', 'Инвестиционно злато'), it('invest', 'btc', 'Биткойн'), it('invest', 'eth', 'Етериум'),
+    it('liab', 'mortgage', 'Ипотечен кредит'), it('liab', 'consumer', 'Потребителски кредит'), it('liab', 'leasing', 'Стоки на изплащане'), it('liab', 'friend', 'Заем към приятел')
+  ] };
+  return true;
+}
+// Връзки: стойността идва автоматично от модул Инвестиции или от фонд
+function nwLinkOptions() {
+  const o = [];
+  const all = INV().assets.filter((a) => !a.archived);
+  if (all.length) {
+    o.push(['inv', 'Всички инвестиции', () => invTotals().value]);
+    for (const k of Object.keys(INV_KINDS)) {
+      if (k === 'metal') {
+        for (const m of ['XAU', 'XAG']) if (all.some((a) => a.kind === 'metal' && coinType(a.coinTypeId)?.metal === m)) o.push(['inv:metal:' + m, 'Инвестиции: само ' + METALS[m].toLowerCase(), () => invTotals((a) => a.kind === 'metal' && coinType(a.coinTypeId)?.metal === m).value]);
+      } else if (all.some((a) => a.kind === k)) o.push(['inv:kind:' + k, 'Инвестиции: само ' + INV_KINDS[k].label.toLowerCase(), () => invTotals((a) => a.kind === k).value]);
+    }
+    for (const a of all) o.push(['inv:asset:' + a.id, 'Позиция: ' + a.name + (a.symbol ? ' (' + a.symbol + ')' : ''), () => invTotals((x) => x.id === a.id).value]);
+  }
+  for (const f of orderedFunds()) o.push(['fund:' + f.id, 'Фонд: ' + fundName(f.id), () => fundStats(f).current]);
+  return o;
+}
+function nwValue(it) {
+  if (it.link && it.group !== 'liab') {
+    const o = nwLinkOptions().find((x) => x[0] === it.link);
+    return o ? round2(o[2]()) : 0;
+  }
+  return it.amount || 0;
+}
+const nwLinkLabel = (link) => nwLinkOptions().find((x) => x[0] === link)?.[1] || 'изтрита връзка';
+function nwTotals() {
+  const t = { personal: 0, invest: 0, liab: 0 };
+  for (const it of NW().items) t[it.group] += nwValue(it);
+  t.assets = round2(t.personal + t.invest); t.liab = round2(t.liab); t.net = round2(t.assets - t.liab);
+  return t;
+}
+function viewNetWorth() {
+  const T = nwTotals();
+  const pctOf = (v, tot) => (tot > 0 ? Math.round((v / tot) * 1000) / 10 : 0);
+  const section = (g) => {
+    const items = NW().items.filter((i) => i.group === g);
+    const tot = g === 'liab' ? T.liab : T.assets;
+    const sub = g === 'liab' ? T.liab : T[g];
+    return `<div class="card"><div class="row between"><h2 style="margin:0">${NW_GROUPS[g]}</h2><button class="btn sm" data-action="nw-new" data-group="${g}">＋ Добави</button></div>
+      <table class="nwt"><thead><tr><th></th><th class="num">Сума</th><th class="num">${g === 'liab' ? '% от пасивите' : '% от активите'}</th></tr></thead><tbody>
+      ${items.map((it) => {
+        const t = nwType(it.typeId), v = nwValue(it), linked = it.link && g !== 'liab';
+        return `<tr data-action="nw-edit" data-id="${it.id}"><td><span class="nwn">${esc(t?.icon || '•')} ${esc(it.name)}</span>${linked ? `<span class="nws">🔗 ${esc(nwLinkLabel(it.link))}</span>` : it.note ? `<span class="nws">${esc(it.note)}</span>` : ''}</td>
+          <td class="num">${!linked && it.amount == null ? '<span class="muted">—</span>' : money(v)}</td><td class="num muted">${v ? String(pctOf(v, tot)).replace('.', ',') + '%' : ''}</td></tr>`;
+      }).join('') || `<tr><td colspan="3" class="muted small" style="cursor:default">Няма въведени.</td></tr>`}
+      </tbody><tfoot><tr><td>Общо ${g === 'liab' ? 'пасиви' : NW_GROUPS[g].toLowerCase()}</td><td class="num">${money(sub)}</td><td class="num muted">${g === 'liab' ? '' : String(pctOf(sub, tot)).replace('.', ',') + '%'}</td></tr></tfoot></table></div>`;
+  };
+  return `<div class="header"><h1>Личен баланс</h1><button class="btn sm primary" data-action="nw-new" data-group="personal">＋ Добави</button></div>
+    <div class="card"><div class="muted small">Нетна стойност</div><div class="big num ${T.net < 0 ? 'neg' : ''}">${money(T.net)}</div>
+      <div class="small">Активи ${money(T.assets)} · Пасиви ${money(T.liab)}${T.assets > 0 ? ` · Пасиви/активи ${pctTxt(T.liab / T.assets, false)}` : ''}</div></div>
+    <div class="grid-2">${section('personal')}${section('invest')}</div>
+    <div class="card"><div class="row between" style="margin-bottom:2px"><h2 style="margin:0">ОБЩО АКТИВИ</h2><span class="num" style="font-weight:700;font-size:18px">${money(T.assets)}</span></div></div>
+    ${section('liab')}
+    <div class="card"><h2>Обобщение — нетна стойност</h2>
+      <div class="xrow"><span>Общо активи (+)</span><span class="num pos">${money(T.assets)}</span></div>
+      <div class="xrow"><span>Общо пасиви (−)</span><span class="num neg">${money(-T.liab)}</span></div>
+      <div class="xrow xtot" style="font-size:17px"><span>Нетна стойност</span><span class="num ${T.net < 0 ? 'neg' : ''}">${money(T.net)}</span></div></div>
+    <p class="hint">Въведи сумите ръчно (пазарна стойност за имуществото, остатък за кредитите). Инвестиционните активи могат да се свържат с модул „Инвестиции“ или с фонд — тогава стойността им се обновява сама. Внимавай да не свържеш една и съща инвестиция два пъти.</p>`;
+}
+function openNw(id, preset = {}) {
+  const it = id ? NW().items.find((x) => x.id === id) : null;
+  const group = it?.group || preset.group || 'personal';
+  F = { form: 'nwItem', id: it?.id || null, group, typeId: it?.typeId || nwTypes(group)[0].id, name: it?.name || '', amount: it?.amount != null ? fmtInput(it.amount) : '', link: it?.link || '', src: it?.link ? 'link' : 'manual', note: it?.note || '', newType: '' };
+  renderNw();
+}
+function syncNw() {
+  if (!F || F.form !== 'nwItem') return;
+  const v = (s, k) => { const el = $(s); if (el) F[k] = el.value; };
+  v('#nw-type', 'typeId'); v('#nw-name', 'name'); v('#nw-amount', 'amount'); v('#nw-link', 'link'); v('#nw-note', 'note'); v('#nw-newtype', 'newType');
+}
+function renderNw() {
+  const g = F.group, links = g === 'liab' ? [] : nwLinkOptions();
+  if (F.src === 'link' && !links.length) F.src = 'manual';
+  const types = nwTypes(g);
+  openSheet(`${sheetHead(F.id ? 'Редакция' : g === 'liab' ? 'Нов пасив' : 'Нов актив')}
+    <div class="field"><span>Група</span>${seg('nw-group', g, [['personal', 'Личен актив'], ['invest', 'Инвестиционен'], ['liab', 'Пасив']])}</div>
+    <label class="field"><span>Вид</span><select class="input" id="nw-type" data-change="nw-type">
+      <optgroup label="${esc(NW_GROUPS[g])}">${types.map((t) => `<option value="${t.id}" ${t.id === F.typeId ? 'selected' : ''}>${esc(t.icon)} ${esc(t.name)}${t.builtin ? '' : ' (мой)'}</option>`).join('')}</optgroup>
+      <option value="__new" ${F.typeId === '__new' ? 'selected' : ''}>＋ Нов вид…</option></select></label>
+    ${F.typeId === '__new' ? `<label class="field"><span>Име на новия вид</span><input class="input" id="nw-newtype" value="${esc(F.newType)}" placeholder="${g === 'liab' ? 'напр. Лизинг, Студентски кредит' : 'напр. Гараж, Яхта, Картина'}"></label>` : ''}
+    <label class="field"><span>Име</span><input class="input" id="nw-name" value="${esc(F.name)}" placeholder="${esc(F.typeId === '__new' ? 'по желание' : nwType(F.typeId)?.name || '')}"></label>
+    ${links.length ? `<div class="field"><span>Стойност</span>${seg('nw-src', F.src, [['manual', 'Ръчно'], ['link', 'Автоматично']])}</div>` : ''}
+    ${F.src === 'link' ? `<label class="field"><span>Взима се от</span><select class="input" id="nw-link">${links.map(([k, l, fn]) => `<option value="${esc(k)}" ${k === F.link ? 'selected' : ''}>${esc(l)} — ${money(fn())}</option>`).join('')}</select></label>`
+      : `<label class="field"><span>${g === 'liab' ? 'Остатък за плащане' : 'Пазарна стойност'}</span><input class="input num" id="nw-amount" inputmode="decimal" value="${esc(F.amount)}" placeholder="0,00"></label>`}
+    <label class="field"><span>Бележка (по желание)</span><input class="input" id="nw-note" value="${esc(F.note)}" placeholder="${g === 'liab' ? 'напр. банка, лихва, краен срок' : 'напр. оценка от 2026 г.'}"></label>
+    <div class="sheet-actions">${F.id ? '<button class="btn danger" data-action="nw-del">Изтрий</button>' : ''}<button class="btn primary" data-action="nw-save">Запази</button></div>`);
+}
+function saveNw() {
+  syncNw();
+  S.nw = NW();
+  let typeId = F.typeId;
+  if (typeId === '__new') {
+    const n = F.newType.trim(); if (!n) { toast('Въведи име на новия вид'); return; }
+    typeId = 'my-' + uid(); NW().types.push({ id: typeId, group: F.group, name: n, icon: F.group === 'liab' ? '📄' : '⭐' });
+  }
+  const t = nwType(typeId);
+  const name = F.name.trim() || t.name;
+  const rec = { group: F.group, typeId, name, note: F.note.trim(), link: '', amount: null };
+  if (F.src === 'link' && F.group !== 'liab') { rec.link = F.link || nwLinkOptions()[0]?.[0] || ''; }
+  else { const a = parseAmt(F.amount); if (F.amount.trim() && isNaN(a)) { toast('Невалидна сума'); return; } rec.amount = F.amount.trim() ? a : null; }
+  if (F.id) Object.assign(NW().items.find((x) => x.id === F.id), rec); else NW().items.push({ id: uid(), ...rec });
+  save(); closeSheet(); render(); toast('Запазено ✓');
+}
+
 // ---------- Рутер ----------
 function route() {
   const h = location.hash || '#/';
@@ -1358,6 +1887,8 @@ function route() {
   else if (seg1[0] === 'table') { tab = 'table'; html = viewTable(); }
   else if (seg1[0] === 'funds') { tab = 'funds'; html = viewFunds(); }
   else if (seg1[0] === 'fund') { tab = 'funds'; html = viewFund(seg1[1]); }
+  else if (seg1[0] === 'invest') { tab = 'invest'; html = seg1[1] ? viewInvAsset(seg1[1]) : viewInvest(); }
+  else if (seg1[0] === 'networth') { tab = 'networth'; html = viewNetWorth(); }
   else if (seg1[0] === 'settings') {
     tab = 'settings';
     html = seg1[1] === 'categories' ? viewCategories() : seg1[1] === 'templates' ? viewTemplates() : seg1[1] === 'rules' ? viewRules() : seg1[1] === 'accounts' ? viewAccounts() : seg1[1] === 'recurring' ? viewRecurring() : seg1[1] === 'coins' ? viewCoinTypes() : viewSettings();
@@ -1691,7 +2222,7 @@ function restoreFile(file) {
       if (!confirm(`Копието съдържа ${d.transactions.length} записа. Текущите данни ще бъдат заменени. Продължаваме?`)) return;
       const base = defaultData();
       S = { ...base, ...d, settings: { ...base.settings, ...d.settings }, funds: d.funds || [], fundOps: d.fundOps || [], templates: d.templates || [], rules: d.rules || {} };
-      initRecurring(); migrateKasichka(); save(); ensureRecurring(); applyTheme(); render(); toast('Данните са възстановени ✓');
+      initRecurring(); migrateKasichka(); initNetWorth(); save(); ensureRecurring(); applyTheme(); render(); toast('Данните са възстановени ✓');
     } catch (e) { alert('Неуспешно възстановяване: ' + e.message); }
   };
   rd.readAsText(file);
@@ -1841,6 +2372,36 @@ document.addEventListener('click', (e) => {
       if (confirm('Да изтрия ли този вид монета?')) { S.coinTypes = S.coinTypes.filter((x) => x.id !== F.id); save(); closeSheet(); render(); }
       break;
     case 'metal-refresh': Metal.refresh(true); render(); break;
+
+    case 'inv-new': openInvAsset(null); break;
+    case 'inv-edit': openInvAsset(d.id); break;
+    case 'inv-kind': syncInvAsset(); F.kind = d.v; F.results = null; renderInvAsset(); break;
+    case 'inv-search': invSearch(); break;
+    case 'inv-pick': syncInvAsset(); F.symbol = d.sym; F.name = d.name || ''; F.results = null; renderInvAsset(); break;
+    case 'inv-new-coin-type': syncInvAsset(); openCoinType(null, { inv: { ...F } }); break;
+    case 'inv-save': saveInvAsset(); break;
+    case 'inv-del': {
+      const n = INV().trades.filter((t) => t.assetId === F.id).length;
+      if (!confirm(n ? `Позицията и ${n} сделки ще бъдат изтрити безвъзвратно. Да продължа ли?` : 'Да изтрия ли позицията?')) break;
+      S.inv.assets = S.inv.assets.filter((a) => a.id !== F.id); S.inv.trades = S.inv.trades.filter((t) => t.assetId !== F.id);
+      save(); closeSheet(); location.hash = '#/invest'; render(); toast('Изтрита'); break;
+    }
+    case 'inv-trade': openInvTrade(null, { assetId: d.id, type: d.type }); break;
+    case 'inv-edit-trade': openInvTrade(d.id); break;
+    case 'inv-ttype': syncInvTrade(); F.type = d.v; renderInvTrade(); break;
+    case 'inv-save-trade': saveInvTrade(); break;
+    case 'inv-del-trade':
+      if (confirm('Да изтрия ли сделката?')) { S.inv.trades = S.inv.trades.filter((t) => t.id !== F.id); save(); closeSheet(); render(); }
+      break;
+    case 'inv-refresh': Quotes.refresh(true); break;
+    case 'nw-new': openNw(null, { group: d.group }); break;
+    case 'nw-edit': openNw(d.id); break;
+    case 'nw-group': syncNw(); if (F.group !== d.v) { F.group = d.v; F.typeId = nwTypes(d.v)[0].id; } renderNw(); break;
+    case 'nw-src': syncNw(); F.src = d.v; if (d.v === 'link' && !F.link) F.link = nwLinkOptions()[0]?.[0] || ''; renderNw(); break;
+    case 'nw-save': saveNw(); break;
+    case 'nw-del':
+      if (confirm('Да изтрия ли този ред?')) { S.nw.items = S.nw.items.filter((x) => x.id !== F.id); save(); closeSheet(); render(); }
+      break;
     case 'new-rec': openRec(null); break;
     case 'edit-rec': openRec(d.id); break;
     case 'save-rec': saveRec(); break;
@@ -1907,6 +2468,7 @@ document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'search') { UI.search = t.value; refreshEntriesList(); return; }
   if (t.id === 'c-count') { updateCoinPreview(); return; }
+  if (t.id === 'it-qty' || t.id === 'it-price' || t.id === 'it-fee') { updateTradePreview(); return; }
   if (!F) return;
   if (F.form === 'bal') { updateBalTotal(); return; }
   if (F.form === 'entry') {
@@ -1930,6 +2492,8 @@ document.addEventListener('change', (e) => {
   if (t.dataset.change === 'rule-cat') { S.rules[t.dataset.key] = t.value; save(); toast('Запазено'); return; }
   if (t.dataset.change === 'op-fund') { syncOp(); renderOp(); return; }
   if (t.dataset.change === 'fund-kind') { syncFund(); renderFund(); return; }
+  if (t.dataset.change === 'inv-cg') { syncInvAsset(); renderInvAsset(); return; }
+  if (t.dataset.change === 'nw-type') { syncNw(); renderNw(); return; }
   if (t.matches('[data-split-cat]')) { syncEntry(); }
 });
 
@@ -1938,11 +2502,16 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && F && e.target.tagName === 'INPUT' && e.target.type !== 'search') {
     e.preventDefault();
     if (F.form === 'entry') saveEntry(false); else if (F.form === 'bal') saveBalances(); else if (F.form === 'op') saveOp(); else if (F.form === 'cat') saveCat(); else if (F.form === 'fund') saveFund(); else if (F.form === 'tpl') saveTpl(); else if (F.form === 'auth') saveAuth(); else if (F.form === 'sync') saveSync(); else if (F.form === 'rec') saveRec(); else if (F.form === 'coin') saveCoin(); else if (F.form === 'coinType') saveCoinType();
+    else if (F.form === 'invAsset') { if (e.target.id === 'ia-symbol') invSearch(); else saveInvAsset(); }
+    else if (F.form === 'invTrade') saveInvTrade(); else if (F.form === 'nwItem') saveNw();
   }
   if (e.key === 'Enter' && e.target.id === 'rule-name') $('[data-action="add-rule"]').click();
 });
 
-window.addEventListener('hashchange', () => { closeSheet(); render(); });
+window.addEventListener('hashchange', () => {
+  closeSheet(); render();
+  if (UI.afterNav) { const f = UI.afterNav; UI.afterNav = null; f(); }
+});
 
 // ---------- Екран за вход и автоматично заключване ----------
 function showLogin(rec) {
@@ -1995,7 +2564,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { Lock.hiddenAt = Date.now(); flushSave(); if (Sync.dirty) Sync.push(); return; }
   const min = S?.settings?.lockMin ?? 5;
   if (Lock.hiddenAt && Date.now() - Lock.hiddenAt >= min * 60000) lockNow();
-  else { Sync.pull().then(ensureRecurring); Metal.refresh(); }
+  else { Sync.pull().then(ensureRecurring); Metal.refresh(); Quotes.refresh(); }
 });
 window.addEventListener('online', () => { if (Sync.dirty) Sync.push(); });
 setInterval(() => { if (document.visibilityState === 'visible') Sync.pull(); }, 120000);
@@ -2121,13 +2690,15 @@ async function saveAuth() {
   render();
   await Sync.load();
   await Sync.pull();
-  const mig1 = initRecurring(), mig2 = migrateKasichka();
-  if (mig1 || mig2) { save(); render(); }
+  const mig1 = initRecurring(), mig2 = migrateKasichka(), mig3 = initNetWorth();
+  if (mig1 || mig2 || mig3) { save(); render(); }
   ensureRecurring();
   await Metal.load();
-  if ((S.coins || []).length) render();
+  await Quotes.load();
+  render();
   Metal.refresh();
-  setInterval(() => { if (document.visibilityState === 'visible') Metal.refresh(); }, 5 * 60000);
+  Quotes.refresh();
+  setInterval(() => { if (document.visibilityState === 'visible') { Metal.refresh(); Quotes.refresh(); } }, 5 * 60000);
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
