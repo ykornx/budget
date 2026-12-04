@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg: #f4f5f7;
   --surface: #ffffff;
   --surface-2: #eef0f3;
@@ -316,6 +316,20 @@ table.simple td.num, table.simple th.num { text-align: right; }
 .nws { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kpis .v.pos { color: var(--income); } .kpis .v.neg { color: var(--expense); }
 details.field > summary { list-style-position: inside; }
+/* Погасителен план */
+.lyear { border-top: 1px solid var(--border); }
+.lyear > summary { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px 2px; cursor: pointer; font-weight: 700; list-style: none; }
+.lyear > summary::-webkit-details-marker { display: none; }
+.lyear > summary > span:first-child::before { content: '▸'; color: var(--muted); margin-right: 6px; }
+.lyear[open] > summary > span:first-child::before { content: '▾'; }
+.lyear > summary > span:first-child { flex: none; }
+.lyear > summary > .small { text-align: right; font-weight: 500; }
+.lnt { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.lnt th { font-size: 11px; color: var(--muted); font-weight: 600; padding: 4px 3px; border-bottom: 1px solid var(--border); text-align: left; }
+.lnt th.num, .lnt td.num { text-align: right; }
+.lnt td { padding: 5px 3px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.lnt tr.paid td { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
+@media (max-width: 520px) { .lnt th:nth-child(1), .lnt td:nth-child(1) { display: none; } .lnt { font-size: 12px; } }
 
 /* Вход с парола */
 body.locked #app, body.locked #sheet-root { display: none; }

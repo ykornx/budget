@@ -1786,6 +1786,7 @@ function nwLinkOptions() {
   return o;
 }
 function nwValue(it) {
+  if (it.loan && it.group === 'liab') return loanStats(it.loan).balance;
   if (it.link && it.group !== 'liab') {
     const o = nwLinkOptions().find((x) => x[0] === it.link);
     return o ? round2(o[2]()) : 0;
@@ -1809,13 +1810,13 @@ function viewNetWorth() {
     return `<div class="card"><div class="row between"><h2 style="margin:0">${NW_GROUPS[g]}</h2><button class="btn sm" data-action="nw-new" data-group="${g}">＋ Добави</button></div>
       <table class="nwt"><thead><tr><th></th><th class="num">Сума</th><th class="num">${g === 'liab' ? '% от пасивите' : '% от активите'}</th></tr></thead><tbody>
       ${items.map((it) => {
-        const t = nwType(it.typeId), v = nwValue(it), linked = it.link && g !== 'liab';
-        return `<tr data-action="nw-edit" data-id="${it.id}"><td><span class="nwn">${esc(t?.icon || '•')} ${esc(it.name)}</span>${linked ? `<span class="nws">🔗 ${esc(nwLinkLabel(it.link))}</span>` : it.note ? `<span class="nws">${esc(it.note)}</span>` : ''}</td>
-          <td class="num">${!linked && it.amount == null ? '<span class="muted">—</span>' : money(v)}</td><td class="num muted">${v ? String(pctOf(v, tot)).replace('.', ',') + '%' : ''}</td></tr>`;
+        const t = nwType(it.typeId), v = nwValue(it), linked = it.link && g !== 'liab', ls = it.loan && g === 'liab' ? loanStats(it.loan) : null;
+        return `<tr data-action="nw-edit" data-id="${it.id}"><td><span class="nwn">${esc(t?.icon || '•')} ${esc(it.name)}</span>${ls ? `<span class="nws">🗓 ${ls.last ? `до ${ymTxt(ls.last.date)} · ${ls.left} вноски по ${money(it.loan.payment)}` : 'изплатен'}</span>` : linked ? `<span class="nws">🔗 ${esc(nwLinkLabel(it.link))}</span>` : it.note ? `<span class="nws">${esc(it.note)}</span>` : ''}</td>
+          <td class="num">${!linked && !ls && it.amount == null ? '<span class="muted">—</span>' : money(v)}</td><td class="num muted">${v ? String(pctOf(v, tot)).replace('.', ',') + '%' : ''}</td></tr>`;
       }).join('') || `<tr><td colspan="3" class="muted small" style="cursor:default">Няма въведени.</td></tr>`}
       </tbody><tfoot><tr><td>Общо ${g === 'liab' ? 'пасиви' : NW_GROUPS[g].toLowerCase()}</td><td class="num">${money(sub)}</td><td class="num muted">${g === 'liab' ? '' : String(pctOf(sub, tot)).replace('.', ',') + '%'}</td></tr></tfoot></table></div>`;
   };
-  return `<div class="header"><h1>Личен баланс</h1><button class="btn sm primary" data-action="nw-new" data-group="personal">＋ Добави</button></div>
+  return `<div class="header"><h1>Личен баланс</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="inv-import">⤓ Импорт</button><input type="file" id="inv-import-file" accept=".json,application/json" hidden><button class="btn sm primary" data-action="nw-new" data-group="personal">＋ Добави</button></span></div>
     <div class="card"><div class="muted small">Нетна стойност</div><div class="big num ${T.net < 0 ? 'neg' : ''}">${money(T.net)}</div>
       <div class="small">Активи ${money(T.assets)} · Пасиви ${money(T.liab)}${T.assets > 0 ? ` · Пасиви/активи ${pctTxt(T.liab / T.assets, false)}` : ''}</div></div>
     <div class="grid-2">${section('personal')}${section('invest')}</div>
@@ -1830,13 +1831,19 @@ function viewNetWorth() {
 function openNw(id, preset = {}) {
   const it = id ? NW().items.find((x) => x.id === id) : null;
   const group = it?.group || preset.group || 'personal';
-  F = { form: 'nwItem', id: it?.id || null, group, typeId: it?.typeId || nwTypes(group)[0].id, name: it?.name || '', amount: it?.amount != null ? fmtInput(it.amount) : '', link: it?.link || '', src: it?.link ? 'link' : 'manual', note: it?.note || '', newType: '' };
+  F = { form: 'nwItem', id: it?.id || null, group, typeId: it?.typeId || nwTypes(group)[0].id, name: it?.name || '', amount: it?.amount != null ? fmtInput(it.amount) : '', link: it?.link || '', src: it?.loan ? 'loan' : it?.link ? 'link' : 'manual', note: it?.note || '', newType: '' };
+  const L = it?.loan;
+  // при редакция остатъкът се „пренася“ към последната платена вноска, за да може да се смени лихвата/вноската оттук нататък
+  const paid = L ? loanSchedule(L).filter((x) => x.date <= today()).pop() : null;
+  Object.assign(F, { lAmount: L ? fmtInput(L.amount) : '', lStart: L?.start || '', lEnd: L?.end || '', lRate: L ? numIn(L.rate) : '', lPayment: L ? fmtInput(L.payment) : '', lPayDay: L ? String(L.payDay) : '',
+    lBalance: L ? fmtInput(paid ? paid.bal : L.balance) : '', lBalanceDate: L ? (paid ? paid.date : L.balanceDate) : today(), lAccrued: L && !paid && L.accrued ? fmtInput(L.accrued) : '' });
   renderNw();
 }
 function syncNw() {
   if (!F || F.form !== 'nwItem') return;
   const v = (s, k) => { const el = $(s); if (el) F[k] = el.value; };
   v('#nw-type', 'typeId'); v('#nw-name', 'name'); v('#nw-amount', 'amount'); v('#nw-link', 'link'); v('#nw-note', 'note'); v('#nw-newtype', 'newType');
+  for (const k of ['lAmount', 'lStart', 'lEnd', 'lRate', 'lPayment', 'lPayDay', 'lBalance', 'lBalanceDate', 'lAccrued']) v('#nw-' + k, k);
 }
 function renderNw() {
   const g = F.group, links = g === 'liab' ? [] : nwLinkOptions();
@@ -1850,7 +1857,21 @@ function renderNw() {
     ${F.typeId === '__new' ? `<label class="field"><span>Име на новия вид</span><input class="input" id="nw-newtype" value="${esc(F.newType)}" placeholder="${g === 'liab' ? 'напр. Лизинг, Студентски кредит' : 'напр. Гараж, Яхта, Картина'}"></label>` : ''}
     <label class="field"><span>Име</span><input class="input" id="nw-name" value="${esc(F.name)}" placeholder="${esc(F.typeId === '__new' ? 'по желание' : nwType(F.typeId)?.name || '')}"></label>
     ${links.length ? `<div class="field"><span>Стойност</span>${seg('nw-src', F.src, [['manual', 'Ръчно'], ['link', 'Автоматично']])}</div>` : ''}
-    ${F.src === 'link' ? `<label class="field"><span>Взима се от</span><select class="input" id="nw-link">${links.map(([k, l, fn]) => `<option value="${esc(k)}" ${k === F.link ? 'selected' : ''}>${esc(l)} — ${money(fn())}</option>`).join('')}</select></label>`
+    ${g === 'liab' ? `<div class="field"><span>Сума</span>${seg('nw-src', F.src, [['manual', 'Ръчно'], ['loan', 'Кредит с погасителен план']])}</div>` : ''}
+    ${g === 'liab' && F.src === 'loan' ? `
+      <div class="grid-2" style="gap:0 10px">
+        <label class="field"><span>Остатък главница</span><input class="input num" id="nw-lBalance" inputmode="decimal" value="${esc(F.lBalance)}" placeholder="0,00"></label>
+        <label class="field"><span>към дата</span><input class="input" id="nw-lBalanceDate" type="date" value="${esc(F.lBalanceDate)}"></label>
+        <label class="field"><span>Месечна вноска</span><input class="input num" id="nw-lPayment" inputmode="decimal" value="${esc(F.lPayment)}" placeholder="0,00"></label>
+        <label class="field"><span>Годишна лихва, %</span><input class="input num" id="nw-lRate" inputmode="decimal" value="${esc(F.lRate)}" placeholder="напр. 3,2"></label>
+        <label class="field"><span>Изтеглена сума</span><input class="input num" id="nw-lAmount" inputmode="decimal" value="${esc(F.lAmount)}" placeholder="0,00"></label>
+        <label class="field"><span>Ден на плащане</span><input class="input num" id="nw-lPayDay" inputmode="numeric" value="${esc(F.lPayDay)}" placeholder="от крайната дата"></label>
+        <label class="field"><span>Начало</span><input class="input" id="nw-lStart" type="date" value="${esc(F.lStart)}"></label>
+        <label class="field"><span>Край по договор</span><input class="input" id="nw-lEnd" type="date" value="${esc(F.lEnd)}"></label>
+      </div>
+      <label class="field"><span>Начислена лихва към датата (по желание)</span><input class="input num" id="nw-lAccrued" inputmode="decimal" value="${esc(F.lAccrued)}" placeholder="0,00"></label>
+      <p class="hint">Погасителният план се смята от остатъка, лихвата и вноската. След всяка вноска остатъкът в Личен баланс намалява сам. При смяна на лихвата въведи новата лихва и вноска.</p>`
+    : F.src === 'link' ? `<label class="field"><span>Взима се от</span><select class="input" id="nw-link">${links.map(([k, l, fn]) => `<option value="${esc(k)}" ${k === F.link ? 'selected' : ''}>${esc(l)} — ${money(fn())}</option>`).join('')}</select></label>`
       : `<label class="field"><span>${g === 'liab' ? 'Остатък за плащане' : 'Пазарна стойност'}</span><input class="input num" id="nw-amount" inputmode="decimal" value="${esc(F.amount)}" placeholder="0,00"></label>`}
     <label class="field"><span>Бележка (по желание)</span><input class="input" id="nw-note" value="${esc(F.note)}" placeholder="${g === 'liab' ? 'напр. банка, лихва, краен срок' : 'напр. оценка от 2026 г.'}"></label>
     <div class="sheet-actions">${F.id ? '<button class="btn danger" data-action="nw-del">Изтрий</button>' : ''}<button class="btn primary" data-action="nw-save">Запази</button></div>`);
@@ -1868,8 +1889,95 @@ function saveNw() {
   const rec = { group: F.group, typeId, name, note: F.note.trim(), link: '', amount: null };
   if (F.src === 'link' && F.group !== 'liab') { rec.link = F.link || nwLinkOptions()[0]?.[0] || ''; }
   else { const a = parseAmt(F.amount); if (F.amount.trim() && isNaN(a)) { toast('Невалидна сума'); return; } rec.amount = F.amount.trim() ? a : null; }
+  if (F.group === 'liab' && F.src === 'loan') {
+    const L = { amount: parseAmt(F.lAmount), start: F.lStart, end: F.lEnd, rate: parseNum(F.lRate), payment: parseAmt(F.lPayment), balance: parseAmt(F.lBalance), balanceDate: F.lBalanceDate || today(), accrued: parseAmt(F.lAccrued) || 0 };
+    if (!(L.balance > 0)) { toast('Въведи остатъка на главницата'); return; }
+    if (!(L.payment > 0)) { toast('Въведи месечната вноска'); return; }
+    if (isNaN(L.rate) || L.rate < 0) { toast('Въведи лихвения процент'); return; }
+    L.payDay = Math.min(31, Math.max(1, parseInt(F.lPayDay, 10) || (L.end ? +L.end.slice(8, 10) : 1)));
+    if (!(L.amount > 0)) L.amount = L.balance;
+    if (L.balance * (L.rate / 1200) >= L.payment) { toast('Вноската не покрива дори лихвата — провери числата'); return; }
+    rec.loan = L; rec.amount = null;
+  } else rec.loan = null;
   if (F.id) Object.assign(NW().items.find((x) => x.id === F.id), rec); else NW().items.push({ id: uid(), ...rec });
   save(); closeSheet(); render(); toast('Запазено ✓');
+}
+
+// ==================== КРЕДИТИ (погасителен план) ====================
+// it.loan = { amount, start, end, rate (% год.), payment, payDay, balance (главница към balanceDate), balanceDate, accrued }
+// Анюитетен план: лихва = остатък × год.% / 12, главница = вноска − лихва; последната вноска доплаща остатъка.
+const payDate = (y, m, d) => { const last = new Date(y, m + 1, 0).getDate(); return `${y}-${String(m + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`; };
+function loanSchedule(L) {
+  const r = (L.rate || 0) / 1200;
+  const bd = new Date(L.balanceDate + 'T00:00:00');
+  let y = bd.getFullYear(), m = bd.getMonth();
+  if (bd.getDate() >= Math.min(L.payDay, new Date(y, m + 1, 0).getDate())) { m++; if (m > 11) { m = 0; y++; } }
+  let bal = round2(L.balance);
+  const rows = [];
+  while (bal > 0.004 && rows.length < 720) {
+    const interest = round2(bal * r);
+    let princ = round2(L.payment - interest);
+    if (princ <= 0) break;
+    if (princ > bal || bal - princ < L.payment * 0.05) princ = bal; // малък остатък от закръгляне влиза в последната вноска
+    bal = round2(bal - princ);
+    rows.push({ n: rows.length + 1, date: payDate(y, m, L.payDay), pay: round2(princ + interest), interest, princ, bal });
+    m++; if (m > 11) { m = 0; y++; }
+  }
+  return rows;
+}
+function loanStats(L) {
+  const rows = loanSchedule(L), t = today();
+  const past = rows.filter((x) => x.date <= t), future = rows.filter((x) => x.date > t);
+  const balance = past.length ? past[past.length - 1].bal : round2(L.balance);
+  const last = rows[rows.length - 1];
+  const paidPrinc = round2((L.amount || L.balance) - balance);
+  let months = 0, yrs = 0;
+  if (last) { const a = new Date(t), b = new Date(last.date); months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + (b.getDate() >= a.getDate() ? 0 : -1); months = Math.max(0, months); yrs = Math.floor(months / 12); }
+  const endMismatch = L.end && last && Math.abs((new Date(last.date) - new Date(L.end)) / 864e5) > 40;
+  return { rows, future, balance, last, paidPrinc, pct: L.amount ? paidPrinc / L.amount : 0, futureInterest: round2(future.reduce((s, x) => s + x.interest, 0)), futureTotal: round2(future.reduce((s, x) => s + x.pay, 0)), next: future[0], left: future.length, yrs, mos: months - yrs * 12, endMismatch };
+}
+const ymTxt = (d) => { const x = new Date(d + 'T00:00:00'); return `${MONTHS[x.getMonth()]} ${x.getFullYear()}`; };
+const leftTxt = (s) => [s.yrs ? `${s.yrs} г.` : '', s.mos ? `${s.mos} мес.` : ''].filter(Boolean).join(' и ') || 'под месец';
+function viewLoan(id) {
+  const it = NW().items.find((x) => x.id === id);
+  if (!it?.loan) return empty('❔', 'Кредитът не е намерен. <a href="#/networth">Назад</a>');
+  const L = it.loan, s = loanStats(L), t = nwType(it.typeId);
+  const kpi = (l, v, cls = '') => `<div class="kpi"><div class="k">${l}</div><div class="v num ${cls}">${v}</div></div>`;
+  const years = {};
+  for (const r of s.rows) (years[r.date.slice(0, 4)] ||= []).push(r);
+  const ty = today().slice(0, 4);
+  return `<div class="header"><a href="#/networth" class="link-btn" style="text-decoration:none">‹ Личен баланс</a><button class="btn sm" data-action="nw-edit-form" data-id="${it.id}">Редактирай</button></div>
+    <h1 style="margin:8px 0 0">${esc(t?.icon || '📄')} ${esc(it.name)}</h1>${it.note ? `<div class="small muted">${esc(it.note)}</div>` : ''}
+    <div class="card"><div class="muted small">Остатък главница</div><div class="big num">${money(s.balance)}</div>
+      <div class="bar"><span style="width:${Math.min(100, Math.max(0, s.pct * 100))}%"></span></div>
+      <div class="small muted" style="margin-top:4px">Изплатени ${money(s.paidPrinc)} от ${money(L.amount)} (${Math.round(s.pct * 100)}%)</div>
+      ${s.last ? `<div style="margin-top:10px;font-size:15px">Последна вноска: <b>${dmy(s.last.date)}</b> · остават <b>${leftTxt(s)}</b></div>` : ''}
+      ${s.endMismatch ? `<div class="warnbox">⚠️ По тези данни кредитът свършва на ${dmy(s.last.date)}, а по договор — на ${dmy(L.end)}. Провери вноската, лихвата и остатъка.</div>` : ''}</div>
+    <div class="card"><h2>Кредит</h2><div class="kpis">
+      ${kpi('Месечна вноска', money(L.payment))}${kpi('Лихва', String(L.rate).replace('.', ',') + '%')}${kpi('Оставащи вноски', s.left)}
+      ${kpi('Следваща вноска', s.next ? dmy(s.next.date) : '—')}${kpi('Предстоящи лихви', money(s.futureInterest), 'neg')}${kpi('Общо до края', money(s.futureTotal))}
+      ${kpi('Изтеглен', money(L.amount))}${kpi('Начало', L.start ? dmy(L.start) : '—')}${kpi('Край по договор', L.end ? dmy(L.end) : '—')}</div>
+      ${L.accrued ? `<p class="hint">Начислена лихва към ${dmy(L.balanceDate)}: ${money(L.accrued)} (влиза в следващата вноска).</p>` : ''}
+      <p class="hint">Планът е изчислен от остатъка към ${dmy(L.balanceDate)}, лихвата и вноската. При промяна на лихвата въведи новата лихва и вноска от „Редактирай“ — оставащите вноски се преизчисляват. Сумите може да се различават с няколко цента от плана на банката.</p></div>
+    <div class="card"><h2>Погасителен план</h2>
+      ${Object.entries(years).map(([y, rs]) => `<details class="lyear" ${y === ty ? 'open' : ''}><summary><span>${y}</span><span class="small muted">${rs.length} вн. · главница ${money(round2(rs.reduce((a, r) => a + r.princ, 0)))} · лихва ${money(round2(rs.reduce((a, r) => a + r.interest, 0)))}</span></summary>
+        <table class="lnt"><thead><tr><th>№</th><th>Дата</th><th class="num">Вноска</th><th class="num">Главница</th><th class="num">Лихва</th><th class="num">Остатък</th></tr></thead><tbody>
+        ${rs.map((r) => `<tr class="${r.date <= today() ? 'paid' : ''}"><td>${r.n}</td><td>${dmy(r.date)}</td><td class="num">${money(r.pay)}</td><td class="num">${money(r.princ)}</td><td class="num">${money(r.interest)}</td><td class="num">${money(r.bal)}</td></tr>`).join('')}
+        </tbody></table></details>`).join('')}
+    </div>`;
+}
+// Импорт на кредити от файл: { app:'family-budget-loans', loans:[{ typeId, name, note, loan:{...} }] }
+function importLoans(j) {
+  S.nw = NW();
+  const loans = (j.loans || []).filter((l) => l && l.loan && l.loan.balance > 0 && l.loan.payment > 0);
+  if (!loans.length) { alert('Във файла няма кредити.'); return; }
+  if (!confirm(`Ще въведа ${loans.length} кредит(а) в Личен баланс:\n${loans.map((l) => `• ${l.name}: остатък ${money(l.loan.balance)}, вноска ${money(l.loan.payment)}`).join('\n')}\n\nАко вече има ред от същия вид без сума, ще го попълня. Продължаваме?`)) return;
+  for (const l of loans) {
+    const ex = NW().items.find((x) => x.group === 'liab' && x.typeId === l.typeId && (x.loan ? x.name === l.name : x.amount == null));
+    const rec = { group: 'liab', typeId: l.typeId || 'other-l', name: l.name, note: l.note || '', link: '', amount: null, loan: { ...l.loan } };
+    if (ex) Object.assign(ex, rec); else NW().items.push({ id: uid(), ...rec });
+  }
+  save(); location.hash = '#/networth'; render(); toast('Кредитите са въведени ✓');
 }
 
 // ---------- Рутер ----------
@@ -1889,6 +1997,7 @@ function route() {
   else if (seg1[0] === 'fund') { tab = 'funds'; html = viewFund(seg1[1]); }
   else if (seg1[0] === 'invest') { tab = 'invest'; html = seg1[1] ? viewInvAsset(seg1[1]) : viewInvest(); }
   else if (seg1[0] === 'networth') { tab = 'networth'; html = viewNetWorth(); }
+  else if (seg1[0] === 'loan') { tab = 'networth'; html = viewLoan(seg1[1]); }
   else if (seg1[0] === 'settings') {
     tab = 'settings';
     html = seg1[1] === 'categories' ? viewCategories() : seg1[1] === 'templates' ? viewTemplates() : seg1[1] === 'rules' ? viewRules() : seg1[1] === 'accounts' ? viewAccounts() : seg1[1] === 'recurring' ? viewRecurring() : seg1[1] === 'coins' ? viewCoinTypes() : viewSettings();
@@ -2218,6 +2327,7 @@ function restoreFile(file) {
     try {
       const j = JSON.parse(rd.result);
       if (j.app === 'family-budget-investments') { importInvestments(j); return; }
+      if (j.app === 'family-budget-loans') { importLoans(j); return; }
       const d = j.data || j;
       if (!Array.isArray(d.categories) || !Array.isArray(d.transactions) || !d.settings) throw new Error('Файлът не е резервно копие на приложението');
       if (!confirm(`Копието съдържа ${d.transactions.length} записа. Текущите данни ще бъдат заменени. Продължаваме?`)) return;
@@ -2422,8 +2532,9 @@ document.addEventListener('click', (e) => {
     case 'inv-refresh': Quotes.refresh(true); break;
     case 'inv-import': $('#inv-import-file').click(); break;
     case 'nw-new': openNw(null, { group: d.group }); break;
-    case 'nw-edit': openNw(d.id); break;
-    case 'nw-group': syncNw(); if (F.group !== d.v) { F.group = d.v; F.typeId = nwTypes(d.v)[0].id; } renderNw(); break;
+    case 'nw-edit': if (NW().items.find((x) => x.id === d.id)?.loan) location.hash = '#/loan/' + d.id; else openNw(d.id); break;
+    case 'nw-edit-form': openNw(d.id); break;
+    case 'nw-group': syncNw(); if (F.group !== d.v) { F.group = d.v; F.typeId = nwTypes(d.v)[0].id; if (d.v !== 'liab' && F.src === 'loan') F.src = 'manual'; } renderNw(); break;
     case 'nw-src': syncNw(); F.src = d.v; if (d.v === 'link' && !F.link) F.link = nwLinkOptions()[0]?.[0] || ''; renderNw(); break;
     case 'nw-save': saveNw(); break;
     case 'nw-del':
