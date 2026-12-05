@@ -1026,17 +1026,9 @@ function openSheet(html) {
 }
 function closeSheet() { $('#sheet-root').innerHTML = ''; document.body.style.overflow = ''; F = null; }
 const sheetHead = (title) => `<div class="sheet-head"><h2>${esc(title)}</h2><button class="icon-btn" data-action="close-sheet" aria-label="Затвори">✕</button></div>`;
-// Меню „Още“ на телефона — разделите, които не се събират в долната лента
-const MORE_TABS = ['invest', 'networth'];
-function openMore() {
-  const T = nwTotals(), I = invTotals();
-  const items = [
-    ['#/invest', '💹', 'Инвестиции', INV().assets.some((a) => !a.archived) ? `портфейл ${money(I.value)}` : 'ETF, акции, злато, крипто'],
-    ['#/networth', '⚖️', 'Личен баланс', `нетна стойност ${money(T.net)}`]
-  ];
-  const cur = location.hash || '#/';
-  openSheet(`${sheetHead('Още')}<ul class="list more-list">${items.map(([h, i, t, s]) => `<li class="item ${cur === h ? 'on' : ''}" data-action="more-go" data-h="${h}"><span class="badge">${i}</span><div class="grow"><div class="t">${esc(t)}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div><span class="muted">›</span></li>`).join('')}</ul>`);
-}
+// Раздел „Спестявания“ на телефона: превключвател Фондове | Инвестиции | Баланс (на компютъра те са в страничното меню)
+const savTabs = (cur) => `<div class="seg sav-tabs only-mobile">${[['#/funds', 'funds', '🏦 Фондове'], ['#/invest', 'invest', '💹 Инвестиции'], ['#/networth', 'networth', '⚖️ Баланс']]
+  .map(([h, k, l]) => `<button data-action="goto" data-href="${h}" class="${k === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 const badge = (icon, color) => `<span class="badge" style="background:${esc(color)}22">${esc(icon)}</span>`;
 const periodBar = (r) => `<div class="period"><button class="icon-btn" data-action="period" data-d="-1" aria-label="Предишен">‹</button>
   <div class="label">${esc(r.label)}${r.offset === 0 ? '<span class="sub">текущ период</span>' : `<span class="sub"><button class="link-btn small" data-action="period" data-d="0">към текущия</button></span>`}</div>
@@ -1558,7 +1550,7 @@ function viewFunds() {
       ${subFundsOf(f.id).length ? `<ul class="list" style="margin-top:8px">${subFundsOf(f.id).map((c) => { const cs = fundStats(c); return `<li class="item" data-action="goto" data-href="#/fund/${c.id}" style="padding:7px 0 7px 12px">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(c.name)}</div>${cs.hasValue && cs.gain ? `<div class="s ${cs.gain > 0 ? 'pos' : 'neg'}">${money(cs.gain, true)}</div>` : ''}</div><span class="num">${money(cs.current)}</span></li>`; }).join('')}</ul>` : ''}
       <div class="row" style="margin-top:12px;gap:6px"><button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="deposit">＋ Вноска</button><button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="withdraw">− Теглене</button>${f.kind === 'investment' ? `<button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="value">Стойност</button>` : ''}</div></div>`;
   };
-  return `<div class="header"><h1>Фондове</h1><button class="btn sm" data-action="new-fund">＋ Нов фонд</button></div>
+  return `${savTabs('funds')}<div class="header"><h1>Фондове</h1><button class="btn sm" data-action="new-fund">＋ Нов фонд</button></div>
     <div class="card"><div class="muted small">Моите финанси — общо във фондовете</div><div class="big num">${money(total)}</div>
       ${total !== contributed ? `<div class="small">Вложено ${money(contributed)} · <span class="${total - contributed >= 0 ? 'pos' : 'neg'}">${money(total - contributed, true)}</span></div>` : ''}
       ${stats.length ? `<div style="margin-top:10px">${stats.map(({ f, st }) => `<div class="row between small" style="padding:3px 0"><span>${esc(f.icon)} ${esc(f.name)}</span><span class="num">${money(st.current)}${total > 0 ? ` <span class="muted">· ${Math.round((st.current / total) * 100)}%</span>` : ''}</span></div>`).join('')}</div>` : ''}
@@ -1994,7 +1986,7 @@ function viewInvest() {
   const row = ({ a, p }) => `<li class="item" data-action="goto" data-href="#/invest/${a.id}">${badge(assetIcon(a), INV_KINDS[a.kind].color)}<div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${esc(assetSub(a))} · ${fmtQty(p.qty)} бр.${p.qty ? ' · ср. ' + fmtCcy(p.avgC, p.cur) : ''}${p.pr?.manual ? ' · ръчна цена' : ''}</div></div>
     <div class="right"><div class="num" style="font-weight:700">${p.qty ? money(posValue(p)) : '—'}</div><div class="small num">${p.qty ? (p.value !== null ? plSpan(p.unreal, p.unrealPct) : '<span class="muted">няма цена</span>') : `<span class="muted">реализ.</span> ${plSpan(p.realized)}`}</div></div></li>`;
   const kinds = Object.keys(INV_KINDS).filter((k) => open.some((x) => x.a.kind === k));
-  return `<div class="header"><h1>Инвестиции</h1><span class="row" style="gap:6px">${all.length ? `<button class="icon-btn" data-action="inv-refresh" aria-label="Обнови цените">🔄</button>` : ''}<button class="btn sm" data-action="inv-import">⤓ Импорт</button><input type="file" id="inv-import-file" accept=".json,application/json" hidden><button class="btn sm primary" data-action="inv-new">＋ Позиция</button></span></div>
+  return `${savTabs('invest')}<div class="header"><h1>Инвестиции</h1><span class="row" style="gap:6px">${all.length ? `<button class="icon-btn" data-action="inv-refresh" aria-label="Обнови цените">🔄</button>` : ''}<button class="btn sm" data-action="inv-import">⤓ Импорт</button><input type="file" id="inv-import-file" accept=".json,application/json" hidden><button class="btn sm primary" data-action="inv-new">＋ Позиция</button></span></div>
     ${all.length ? `<div class="card"><div class="muted small">Текуща стойност на портфейла</div><div class="big num">${money(T.value)}</div>
       <div class="small">Вложено ${money(T.cost)} · ${T.cost > 0 ? plSpan(T.unreal, T.unreal / T.cost) : plSpan(T.unreal)}${T.noPrice ? ` <span class="muted">(${T.noPrice} без цена)</span>` : ''}</div>
       ${T.day ? `<div class="small">Днес ${plSpan(T.day, T.value - T.day > 0 ? T.day / (T.value - T.day) : null)}</div>` : ''}
@@ -2301,7 +2293,7 @@ function viewNetWorth() {
       }).join('') || `<tr><td colspan="3" class="muted small" style="cursor:default">Няма въведени.</td></tr>`}
       </tbody><tfoot><tr><td>Общо ${g === 'liab' ? 'пасиви' : NW_GROUPS[g].toLowerCase()}</td><td class="num">${money(sub)}</td><td class="num muted">${g === 'liab' ? '' : String(pctOf(sub, tot)).replace('.', ',') + '%'}</td></tr></tfoot></table></div>`;
   };
-  return `<div class="header"><h1>Личен баланс</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="inv-import">⤓ Импорт</button><input type="file" id="inv-import-file" accept=".json,application/json" hidden><button class="btn sm primary" data-action="nw-new" data-group="personal">＋ Добави</button></span></div>
+  return `${savTabs('networth')}<div class="header"><h1>Личен баланс</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="inv-import">⤓ Импорт</button><input type="file" id="inv-import-file" accept=".json,application/json" hidden><button class="btn sm primary" data-action="nw-new" data-group="personal">＋ Добави</button></span></div>
     <div class="card"><div class="muted small">Нетна стойност</div><div class="big num ${T.net < 0 ? 'neg' : ''}">${money(T.net)}</div>
       <div class="small">Активи ${money(T.assets)} · Пасиви ${money(T.liab)}${T.assets > 0 ? ` · Пасиви/активи ${pctTxt(T.liab / T.assets, false)}` : ''}</div></div>
     <div class="grid-2">${section('personal')}${section('invest')}</div>
@@ -2558,7 +2550,7 @@ function route() {
   $('#view').innerHTML = html;
   $('#view').classList.toggle('wide', tab === 'table');
   $$('#tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
-  $('#tabbar .more-btn')?.classList.toggle('active', MORE_TABS.includes(tab));
+  $$('#tabbar a[data-also]').forEach((a) => a.classList.toggle('active-m', a.dataset.also.split(' ').includes(tab))); // „Спестявания“ свети и за Инвестиции/Баланс
   return path;
 }
 let lastPath = null;
@@ -3096,11 +3088,9 @@ document.addEventListener('click', (e) => {
     case 'theme': S.settings.theme = d.v; applyTheme(); save(); render(); break;
 
     case 'new-entry': openEntry(null); break;
-    case 'more-menu': openMore(); break;
     case 'qr-scan': QR.open(); break;
     case 'qr-quick': QR.open(true); break; // от началния екран: формата се отваря чак след разчитане
     case 'qr-close': QR.close(); break;
-    case 'more-go': closeSheet(); if (d.h === '#/table') UI.tableBack = location.hash || '#/'; location.hash = d.h; break;
     case 'table-add': case 'table-add-income': {
       const r = periodRange(UI.offset);
       const date = inR(today(), r) ? today() : r.start;

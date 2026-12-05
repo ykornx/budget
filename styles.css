@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #f4f5f7;
   --surface: #ffffff;
   --surface-2: #eef0f3;
@@ -375,13 +375,13 @@ body.locked #app, body.locked #sheet-root { display: none; }
 .dwrap > input[type="date"]::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .dwrap:focus-within .dtxt { outline: 2px solid var(--accent, #2563eb); outline-offset: -1px; }
 
-/* Бутон и меню „Още“ (телефон) */
-.tabbar .more-btn { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0; padding: 6px 0; cursor: pointer; }
-.tabbar .more-btn.active { color: var(--accent); font-weight: 600; }
-.more-list .item { cursor: pointer; }
-.more-list .item.on .t { color: var(--accent); font-weight: 600; }
-.more-list .badge { background: var(--surface-2); }
-
+/* „Спестявания“ (телефон): свети и в Инвестиции / Баланс; превключвател горе */
+@media (max-width: 899px) {
+  .tabbar a.active-m { color: var(--accent); font-weight: 600; }
+  .tabbar a.active-m .ti { filter: none; }
+}
+.sav-tabs { margin: 0 0 12px; }
+.sav-tabs button { white-space: nowrap; }
 /* Скенер за касови бележки */
 #qr-ov { position: fixed; inset: 0; z-index: 100; background: #000; color: #fff; }
 #qr-ov video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
