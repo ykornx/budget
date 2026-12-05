@@ -1027,16 +1027,12 @@ function openSheet(html) {
 function closeSheet() { $('#sheet-root').innerHTML = ''; document.body.style.overflow = ''; F = null; }
 const sheetHead = (title) => `<div class="sheet-head"><h2>${esc(title)}</h2><button class="icon-btn" data-action="close-sheet" aria-label="Затвори">✕</button></div>`;
 // Меню „Още“ на телефона — разделите, които не се събират в долната лента
-const MORE_TABS = ['invest', 'networth', 'settings', 'table'];
+const MORE_TABS = ['invest', 'networth'];
 function openMore() {
   const T = nwTotals(), I = invTotals();
   const items = [
     ['#/invest', '💹', 'Инвестиции', INV().assets.some((a) => !a.archived) ? `портфейл ${money(I.value)}` : 'ETF, акции, злато, крипто'],
-    ['#/networth', '⚖️', 'Личен баланс', `нетна стойност ${money(T.net)}`],
-    ['#/table', '▦', 'Таблица', 'месеците един до друг'],
-    ['#/settings/recurring', '🔁', 'Повтарящи се сметки', 'наем, ток, кредити…'],
-    ['#/settings/categories', '🏷️', 'Категории и лимити', ''],
-    ['#/settings', '⚙️', 'Настройки', 'резервно копие, тема, валута']
+    ['#/networth', '⚖️', 'Личен баланс', `нетна стойност ${money(T.net)}`]
   ];
   const cur = location.hash || '#/';
   openSheet(`${sheetHead('Още')}<ul class="list more-list">${items.map(([h, i, t, s]) => `<li class="item ${cur === h ? 'on' : ''}" data-action="more-go" data-h="${h}"><span class="badge">${i}</span><div class="grow"><div class="t">${esc(t)}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div><span class="muted">›</span></li>`).join('')}</ul>`);
