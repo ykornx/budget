@@ -1,10 +1,11 @@
 ﻿// Офлайн кеш на приложението. При промяна на файловете — увеличете версията.
-const CACHE = 'budget-v23';
+const CACHE = 'budget-v25';
 const FILES = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './jsQR.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-180.png',

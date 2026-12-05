@@ -1139,7 +1139,7 @@ function viewHome() {
 
   const recent = records(r).slice(0, 8);
 
-  return `<div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
+  return `<div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
     ${periodBar(r)}
     ${reviewHomeCard()}
     ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
@@ -2633,7 +2633,8 @@ function renderEntry() {
   openSheet(`${sheetHead(F.id ? 'Редакция на запис' : 'Нов запис')}
     ${!F.id ? seg('entry-type', F.type, [['expense', 'Разход'], ['income', 'Приход'], ['fund', 'Към фонд']]) : seg('entry-type', F.type, [['expense', 'Разход'], ['income', 'Приход']])}
     ${tpls.length ? `<div class="chips">${tpls.map((t) => `<button type="button" class="chip" data-action="use-tpl" data-id="${t.id}">⚡ ${esc(t.name)}</button>`).join('')}</div>` : ''}
-    <label class="field"><span>Сума (${esc(S.settings.currency)})</span><input id="f-amount" class="input amount-input num" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(F.amount)}"></label>
+    <label class="field"><span style="display:flex;justify-content:space-between;align-items:center"><span>Сума (${esc(S.settings.currency)})</span>${F.type === 'expense' ? `<button type="button" class="link-btn small" data-action="qr-scan">📷 ${F.qr ? 'Друга бележка' : 'Сканирай бележка'}</button>` : ''}</span><input id="f-amount" class="input amount-input num" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(F.amount)}"></label>
+    ${F.qr ? `<div class="qr-info">🧾 Бон № ${esc(F.qr.no || '—')} · каса ${esc(F.qr.dev || '—')}${F.qr.time ? ` · ${esc(F.qr.time.slice(0, 5))} ч.` : ''}${F.qr.known ? ' · <b>магазинът е познат</b>' : ' · <span class="muted">напиши търговеца — ще го запомня за тази каса</span>'}</div>` : ''}
     ${F.splits ? `<div class="field"><span>Разделяне по категории</span>
         <div id="split-rows">${F.splits.map((s, i) => `<div class="split-row">${catSelect(F.type, s.categoryId, 'data-split-cat')}<input class="input num" inputmode="decimal" placeholder="0,00" value="${esc(s.amount)}" data-split-amt><button type="button" class="icon-btn" data-action="split-del" data-i="${i}" aria-label="Премахни">✕</button></div>`).join('')}</div>
         <div class="row between" style="margin-top:8px"><button type="button" class="link-btn" data-action="split-add">＋ Ред</button><button type="button" class="link-btn" data-action="split-off">Без разделяне</button></div>
@@ -2670,18 +2671,135 @@ function saveEntry(more) {
     if (merged.length === 1) categoryId = merged[0].categoryId; else { splits = merged; categoryId = merged[0].categoryId; }
   } else if (!categoryId) { toast('Избери категория'); return; }
   const rec = { type: F.type, amount, categoryId, splits, date: F.date || today(), merchant: F.merchant.trim(), note: F.note.trim() };
+  if (F.qr) rec.qr = F.qr.key;
   if (F.id) Object.assign(S.transactions.find((t) => t.id === F.id), rec);
   else S.transactions.push({ id: uid(), ts: Date.now(), ...rec });
   if (rec.merchant && !splits) S.rules[rec.merchant.toLowerCase()] = categoryId;
+  if (F.qr?.dev && rec.merchant) (S.qrShops = S.qrShops || {})[F.qr.dev] = rec.merchant; // следващия път касата се познава
   save();
   const type = F.type, date = rec.date, wasEdit = !!F.id;
   if (more) {
     toast('Записано ✓');
-    F = { form: 'entry', id: null, type, amount: '', categoryId: '', date, merchant: '', note: '', splits: null, catManual: false };
+    F = { form: 'entry', id: null, type, amount: '', categoryId: '', date, merchant: '', note: '', splits: null, catManual: false, qr: null };
     renderEntry(); render();
     setTimeout(() => $('#f-amount')?.focus(), 60);
   } else { closeSheet(); render(); toast(wasEdit ? 'Промените са запазени' : 'Записано ✓'); }
 }
+
+// --- Касова бележка: QR код ---
+// Българските фискални бонове (Наредба Н-18) имат QR код с текст от вида
+//   „<№ на ФП/касата>*<№ на бона>*<дата>*<час>*<сума>“, напр. 50163508*0003464*2026-12-05*12:34:56*23.45
+// Разчитаме полетата гъвкаво — по вид, а не по позиция.
+function parseReceiptQR(text) {
+  const parts = String(text || '').trim().split('*').map((s) => s.trim());
+  if (parts.length < 3) return null;
+  let date = null, time = null, amount = null, iDate = -1;
+  parts.forEach((p, i) => {
+    let m;
+    if (!date && (m = p.match(/^(\d{4})-(\d{2})-(\d{2})$/))) { date = `${m[1]}-${m[2]}-${m[3]}`; iDate = i; }
+    else if (!date && (m = p.match(/^(\d{2})[.\/](\d{2})[.\/](\d{4})$/))) { date = `${m[3]}-${m[2]}-${m[1]}`; iDate = i; }
+    else if (!time && /^\d{1,2}:\d{2}(:\d{2})?$/.test(p)) time = p;
+  });
+  for (let i = parts.length - 1; i > iDate; i--) { // сумата е след датата (последното число с десетични)
+    if (/^-?\d+([.,]\d{1,2})?$/.test(parts[i]) && !/^\d{1,2}:\d{2}/.test(parts[i])) { amount = parseFloat(parts[i].replace(',', '.')); break; }
+  }
+  if (!date || !(amount > 0)) return null;
+  const ids = parts.slice(0, iDate).filter((p) => /^\d+$/.test(p));
+  const dev = ids[0] || '', no = ids[1] || '';
+  return { dev, no, date, time, amount: round2(amount), key: `${dev}*${no}*${date}`, raw: text };
+}
+function applyReceipt(q) {
+  syncEntry();
+  const dup = S.transactions.find((t) => t.qr === q.key && t.id !== F.id);
+  if (dup && !confirm(`Тази бележка вече е въведена (${fmtInput(dup.amount)} € на ${dup.date.split('-').reverse().join('.')}${dup.merchant ? ', ' + dup.merchant : ''}). Да я въведа ли пак?`)) return;
+  const shop = S.qrShops?.[q.dev] || '';
+  F.amount = fmtInput(q.amount); F.date = q.date;
+  F.qr = { ...q, known: !!shop };
+  if (shop && !F.merchant) F.merchant = shop;
+  if (F.merchant && !F.catManual && !F.splits) { const cid = S.rules[F.merchant.toLowerCase()]; if (cid && cat(cid)) F.categoryId = cid; }
+  renderEntry();
+  toast(`Бележка: ${money(q.amount)} от ${q.date.split('-').reverse().join('.')}`);
+  if (!F.merchant) setTimeout(() => $('#f-merchant')?.focus(), 80);
+}
+const QR = {
+  stream: null, raf: 0, busy: false, detector: null,
+  async lib() {
+    if (window.jsQR) return window.jsQR;
+    await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'jsQR.js'; s.onload = ok; s.onerror = () => bad(new Error('jsQR не се зареди')); document.head.appendChild(s); });
+    return window.jsQR;
+  },
+  async decode(src, w, h) { // src: video или изображение
+    if (this.detector) { try { const r = await this.detector.detect(src); if (r[0]?.rawValue) return r[0].rawValue; } catch { this.detector = null; } }
+    const c = this.canvas || (this.canvas = document.createElement('canvas'));
+    const k = Math.min(1, 900 / Math.max(w, h));
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(src, 0, 0, c.width, c.height);
+    const img = g.getImageData(0, 0, c.width, c.height);
+    const jsQR = await this.lib();
+    return jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' })?.data || null;
+  },
+  async open(quick = false) {
+    this.quick = quick;
+    if ('BarcodeDetector' in window) { try { if ((await BarcodeDetector.getSupportedFormats()).includes('qr_code')) this.detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch { this.detector = null; } }
+    const el = document.createElement('div');
+    el.id = 'qr-ov';
+    el.innerHTML = `<video playsinline muted></video><div class="qr-frame"></div>
+      <div class="qr-top">Насочи камерата към QR кода на бележката</div>
+      <div class="qr-bottom"><label class="btn">🖼 От снимка<input type="file" accept="image/*" id="qr-file" hidden></label><button class="btn" data-action="qr-close">Затвори</button></div>
+      <div class="qr-msg" id="qr-msg"></div>`;
+    document.body.appendChild(el);
+    $('#qr-file').addEventListener('change', (e) => this.fromFile(e.target.files[0]));
+    try { await this.lib(); } catch { /* без jsQR: само BarcodeDetector */ }
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const v = $('#qr-ov video'); v.srcObject = this.stream; await v.play();
+      const tick = async () => {
+        if (!this.stream) return;
+        if (!this.busy && v.readyState >= 2 && v.videoWidth) {
+          this.busy = true;
+          let txt = null;
+          try { txt = await this.decode(v, v.videoWidth, v.videoHeight); } catch { /* следващ кадър */ }
+          this.busy = false;
+          if (txt && this.found(txt)) return;
+        }
+        this.raf = requestAnimationFrame(tick);
+      };
+      this.raf = requestAnimationFrame(tick);
+    } catch (e) {
+      $('#qr-msg').textContent = 'Няма достъп до камерата. Разреши я в настройките на браузъра или избери „От снимка“.';
+    }
+  },
+  async fromFile(file) {
+    if (!file) return;
+    const msg = $('#qr-msg'); if (msg) msg.textContent = 'Търся QR кода…';
+    try {
+      const bmp = await createImageBitmap(file);
+      let txt = await this.decode(bmp, bmp.width, bmp.height);
+      if (!txt && Math.max(bmp.width, bmp.height) > 900) { // малък код на голяма снимка — пробвай средата
+        const c = document.createElement('canvas'), s = Math.min(bmp.width, bmp.height) * 0.6;
+        c.width = c.height = Math.round(s); c.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, s, s);
+        txt = await this.decode(c, c.width, c.height);
+      }
+      if (txt) this.found(txt); else if (msg) msg.textContent = 'Не намерих QR код. Снимай по-отблизо и на светло.';
+    } catch { if (msg) msg.textContent = 'Снимката не може да се прочете.'; }
+  },
+  // true = бележката е разчетена и скенерът е затворен; false = друг QR код, продължаваме да търсим
+  found(txt) {
+    const q = parseReceiptQR(txt);
+    if (!q) { const m = $('#qr-msg'); if (m) m.textContent = `Това не е QR код от касова бележка: „${txt.slice(0, 60)}“`; return false; }
+    navigator.vibrate?.(60);
+    this.close();
+    if (this.quick || !F || F.form !== 'entry') { openEntry(null, { type: 'expense' }); F.catManual = false; }
+    applyReceipt(q);
+    return true;
+  },
+  close() {
+    cancelAnimationFrame(this.raf);
+    this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null;
+    $('#qr-ov')?.remove();
+  }
+};
 
 // --- Операции с фондове ---
 function openOp(id, preset = {}) {
@@ -2979,6 +3097,9 @@ document.addEventListener('click', (e) => {
 
     case 'new-entry': openEntry(null); break;
     case 'more-menu': openMore(); break;
+    case 'qr-scan': QR.open(); break;
+    case 'qr-quick': QR.open(true); break; // от началния екран: формата се отваря чак след разчитане
+    case 'qr-close': QR.close(); break;
     case 'more-go': closeSheet(); if (d.h === '#/table') UI.tableBack = location.hash || '#/'; location.hash = d.h; break;
     case 'table-add': case 'table-add-income': {
       const r = periodRange(UI.offset);

@@ -381,3 +381,14 @@ body.locked #app, body.locked #sheet-root { display: none; }
 .more-list .item { cursor: pointer; }
 .more-list .item.on .t { color: var(--accent); font-weight: 600; }
 .more-list .badge { background: var(--surface-2); }
+
+/* Скенер за касови бележки */
+#qr-ov { position: fixed; inset: 0; z-index: 100; background: #000; color: #fff; }
+#qr-ov video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#qr-ov .qr-frame { position: absolute; left: 50%; top: 45%; width: min(70vw, 300px); aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.9); border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); }
+#qr-ov .qr-top { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 18px); text-align: center; font-weight: 600; padding: 0 20px; text-shadow: 0 1px 3px #000; }
+#qr-ov .qr-bottom { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 24px); display: flex; gap: 12px; justify-content: center; }
+#qr-ov .qr-bottom .btn { background: rgba(255,255,255,.92); color: #111; border: 0; }
+#qr-ov .qr-msg { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 90px); text-align: center; font-size: 14px; text-shadow: 0 1px 3px #000; }
+#qr-ov .qr-msg:empty { display: none; }
+.qr-info { margin: -4px 0 10px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
