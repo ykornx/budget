@@ -10,6 +10,33 @@ const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parseD = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+
+// Полетата за дата винаги показват ден.месец.година (вграденото поле следва езика на телефона, напр. 12/05/2026).
+// Истинското поле остава отгоре (прозрачно), за да се отваря календарът на телефона.
+const DOW = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+function dwUpd(inp) {
+  const t = inp?.previousElementSibling;
+  if (!t || !t.classList.contains('dtxt')) return;
+  const v = inp.value;
+  t.textContent = /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v.split('-').reverse().join('.')} · ${DOW[parseD(v).getDay()]}` : 'дд.мм.гггг';
+  t.classList.toggle('empty', !v);
+}
+function enhanceDates(root = document) {
+  for (const inp of root.querySelectorAll('input[type="date"]:not([data-dw])')) {
+    inp.dataset.dw = '1';
+    const w = document.createElement('span');
+    w.className = 'dwrap' + (inp.classList.contains('grow') ? ' grow' : '');
+    const t = document.createElement('span');
+    t.className = 'input dtxt';
+    t.setAttribute('aria-hidden', 'true');
+    inp.parentNode.insertBefore(w, inp);
+    w.append(t, inp);
+    dwUpd(inp);
+  }
+}
+new MutationObserver(() => enhanceDates()).observe(document.documentElement, { childList: true, subtree: true });
+for (const ev of ['input', 'change']) document.addEventListener(ev, (e) => { if (e.target?.type === 'date') dwUpd(e.target); }, true);
+document.addEventListener('click', (e) => { const inp = e.target?.closest?.('.dwrap')?.querySelector('input[type="date"]'); if (inp && e.target === inp) { try { inp.showPicker(); } catch { /* стар браузър — отваря се сам */ } } }, true);
 const today = () => ymd(new Date());
 const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return ymd(d); };
 const parseAmt = (v) => { const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? round2(n) : NaN; };
@@ -2954,7 +2981,7 @@ document.addEventListener('click', (e) => {
       renderEntry(); break;
     case 'pick-cat':
       F.categoryId = d.id; F.catManual = true; refreshCatGrid(); break;
-    case 'set-date': $('#f-date').value = d.v; F.date = d.v; $$('[data-action="set-date"]').forEach((b) => b.classList.toggle('on', b === el)); break;
+    case 'set-date': $('#f-date').value = d.v; dwUpd($('#f-date')); F.date = d.v; $$('[data-action="set-date"]').forEach((b) => b.classList.toggle('on', b === el)); break;
     case 'split-on': syncEntry(); F.splits = [{ categoryId: F.categoryId, amount: F.amount }, { categoryId: '', amount: '' }]; renderEntry(); break;
     case 'split-off': syncEntry(); F.categoryId = F.splits.find((s) => s.categoryId)?.categoryId || ''; F.splits = null; renderEntry(); break;
     case 'split-add': syncEntry(); F.splits.push({ categoryId: '', amount: '' }); renderEntry(); break;

@@ -364,3 +364,13 @@ body.locked #app, body.locked #sheet-root { display: none; }
 .lock-card h1 { margin: 10px 0 4px; }
 .lock-logo { width: 64px; height: 64px; border-radius: 16px; }
 .lock-err { color: var(--danger); font-size: 14px; min-height: 1.2em; margin: 10px 0 6px; }
+
+/* Дата като ден.месец.година: видимият текст е отдолу, истинското поле — прозрачно отгоре */
+.dwrap { position: relative; display: block; min-width: 0; }
+.dwrap.grow { flex: 1; }
+.dwrap .dtxt { display: flex; align-items: center; width: 100%; white-space: nowrap; overflow: hidden; padding-right: 36px; font-variant-numeric: tabular-nums; }
+.dwrap .dtxt::after { content: '📅'; position: absolute; right: 12px; opacity: .7; font-size: 15px; }
+.dwrap .dtxt.empty { color: var(--muted, #888); }
+.dwrap > input[type="date"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+.dwrap > input[type="date"]::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.dwrap:focus-within .dtxt { outline: 2px solid var(--accent, #2563eb); outline-offset: -1px; }
