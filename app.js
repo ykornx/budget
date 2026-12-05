@@ -2796,6 +2796,7 @@ function deleteCat() {
   } else if (!confirm('Да изтрия ли категорията?')) return;
   S.categories = S.categories.filter((c) => c.id !== id);
   for (const k of Object.keys(S.rules)) if (S.rules[k] === id) { if (target) S.rules[k] = target; else delete S.rules[k]; }
+  if (target) (S.recurring || []).forEach((b) => { if (b.categoryId === id) b.categoryId = target; }); // и повтарящите се сметки
   if (target) S.templates.forEach((t) => { if (t.categoryId === id) t.categoryId = target; });
   else S.templates = S.templates.filter((t) => t.categoryId !== id);
   save(); closeSheet(); render(); toast('Категорията е изтрита');
