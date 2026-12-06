@@ -1058,8 +1058,9 @@ function recordRow(x) {
   const names = ps.map((p) => catName(p.categoryId)).join(', ');
   const title = x.merchant || (split ? 'Разделен запис' : catName(ps[0].categoryId));
   const sub = [split ? names : x.merchant ? catName(ps[0].categoryId) : '', x.note].filter(Boolean).join(' · ');
-  return `<li class="item" data-action="edit-entry" data-id="${x.id}">${split ? badge('🧾', '#475569') : badge(c.icon, c.color)}
-    <div class="grow"><div class="t">${esc(title)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</div>
+  const future = x.date > today(); // предстоящо плащане (напр. повтаряща се сметка с дата по-късно в месеца)
+  return `<li class="item ${future ? 'future' : ''}" data-action="edit-entry" data-id="${x.id}">${split ? badge('🧾', '#475569') : badge(c.icon, c.color)}
+    <div class="grow"><div class="t">${esc(title)}</div>${sub || future ? `<div class="s">${future ? `<span class="tag soon">⏳ предстоящо · ${esc(x.date.slice(8, 10))}.${esc(x.date.slice(5, 7))}</span> ` : ''}${esc(sub)}</div>` : ''}</div>
     ${x.amount ? `<div class="num ${x.type === 'income' ? 'pos' : 'neg'}">${x.type === 'income' ? '+' : '−'}${money(x.amount)}</div>` : '<div class="nosum">без сума</div>'}</li>`;
 }
 function dayLabel(s) {
@@ -1071,7 +1072,7 @@ function dayLabel(s) {
 function groupedList(list) {
   if (!list.length) return empty('🗒️', 'Няма записи за този период.');
   let html = '', cur = null, buf = [], net = 0;
-  const flush = () => { if (cur) html += `<div class="day-head"><span>${dayLabel(cur)}</span><span class="num">${money(net, true)}</span></div><div class="card" style="margin-top:0;padding:4px 14px"><ul class="list">${buf.join('')}</ul></div>`; };
+  const flush = () => { if (cur) html += `<div class="day-head ${cur > today() ? 'future' : ''}"><span>${dayLabel(cur)}${cur > today() ? ' · предстоящо' : ''}</span><span class="num">${money(net, true)}</span></div><div class="card" style="margin-top:0;padding:4px 14px"><ul class="list">${buf.join('')}</ul></div>`; };
   for (const x of list) {
     if (x.date !== cur) { flush(); cur = x.date; buf = []; net = 0; }
     buf.push(recordRow(x));
@@ -1090,6 +1091,11 @@ function viewHome() {
   const shownExp = mode === 'included' ? round2(s.expense + s.savings) : s.expense;
   const prevExp = mode === 'included' ? prev.expense + prev.savings : prev.expense;
   const delta = prevExp > 0 ? Math.round(((shownExp - prevExp) / prevExp) * 100) : null;
+  // Предстоящи до края на текущия период (записи с дата след днес) — включени в сумите, но показани отделно
+  const tmr = addDays(today(), 1);
+  const up = r.start <= today() && tmr < r.end ? summary({ start: tmr, end: r.end }) : null;
+  const upExp = up ? round2(up.expense + (mode === 'included' ? up.savings : 0)) : 0, upInc = up ? up.income : 0;
+  const upLine = (v, total) => (v > 0 ? `<div class="delta soon" title="Записи с дата след днес — още не са платени">✓ ${money(round2(total - v))} досега<br>⏳ ${money(v)} предстоят</div>` : '');
 
   // Лимити
   const spentOf = (c) => round2((c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0);
@@ -1139,8 +1145,9 @@ function viewHome() {
       <div class="row between"><span class="muted small">Свободен остатък</span><span class="row small muted" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
       <div class="big num ${s.free < 0 ? 'neg' : ''}">${money(s.free)}</div>
       <div class="kpis">
-        <div class="kpi"><div class="k">Приходи</div><div class="v num pos">${money(s.income)}</div></div>
+        <div class="kpi"><div class="k">Приходи</div><div class="v num pos">${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
         <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num neg">${money(shownExp)}</div>
+          ${upLine(upExp, shownExp)}
           ${delta !== null ? `<div class="delta ${delta > 0 ? 'neg' : 'pos'}">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
         <div class="kpi"><div class="k">Спестени</div><div class="v num sav">${money(s.savings)}</div>
           ${s.income > 0 ? `<div class="delta muted">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}</div>
