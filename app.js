@@ -1410,15 +1410,15 @@ function entriesTotals(list) {
 }
 function catChips(r) {
   const s = summary(r);
-  const chip = (id, icon, name, amount) => `<button type="button" class="chip cat-chip ${UI.cat === id ? 'on' : ''}" data-action="cat-chip" data-id="${id}">${ico(icon)} ${esc(name)}${amount ? ` <span class="num muted">${money(amount)}</span>` : ''}</button>`;
+  const chip = (id, icon, name, amount, color) => `<button type="button" class="chip cat-chip ${UI.cat === id ? 'on' : ''}" data-action="cat-chip" data-id="${id}">${ico(icon, color)} ${esc(name)}${amount ? ` <span class="num muted">${money(amount)}</span>` : ''}</button>`;
   const catsFor = (type) => orderedCats(type, true)
     .map((c) => ({ c, amt: round2((c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0) }))
     .filter(({ c, amt }) => !c.archived || amt)
-    .map(({ c, amt }) => chip(c.id, c.icon, c.parentId ? `› ${c.name}` : c.name, amt));
+    .map(({ c, amt }) => chip(c.id, c.icon, c.parentId ? `› ${c.name}` : c.name, amt, c.color));
   const fundsFor = () => orderedFunds(true)
     .map((f) => ({ f, amt: f.parentId ? round2(s.byFund[f.id] || 0) : fundFlow(s, f) }))
     .filter(({ f, amt }) => !f.archived || amt)
-    .map(({ f, amt }) => chip(f.id, f.icon, f.parentId ? `› ${f.name}` : f.name, amt));
+    .map(({ f, amt }) => chip(f.id, f.icon, f.parentId ? `› ${f.name}` : f.name, amt, f.color));
   const groups = UI.filter === 'expense' ? [['', catsFor('expense')]]
     : UI.filter === 'income' ? [['', catsFor('income')]]
     : UI.filter === 'savings' ? [['', fundsFor()]]
