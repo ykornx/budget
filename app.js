@@ -1702,11 +1702,29 @@ function viewFund(id) {
     ${coinsCard(f)}
     ${subs.length ? `<div class="card"><div class="row between"><h2 style="margin:0">Подфондове</h2><button class="btn sm" data-action="new-subfund" data-id="${f.id}">＋ Подфонд</button></div><ul class="list">${subs.map((c) => { const cs = fundStats(c); return `<li class="item" data-action="goto" data-href="#/fund/${c.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(c.name)}${c.archived ? ' <span class="small muted">(архив)</span>' : ''}</div><div class="s">Вложено ${money(cs.contributed)}${cs.hasValue ? ` · <span class="${cs.gain >= 0 ? 'pos' : 'neg'}">${money(cs.gain, true)}</span>` : ''}</div></div><span class="num">${money(cs.current)}</span></li>`; }).join('')}</ul></div>`
       : !parent ? `<div style="margin-top:10px"><button class="link-btn" data-action="new-subfund" data-id="${f.id}">＋ Добави подфонд</button></div>` : ''}
-    <div class="card"><h2>История</h2>${ops.length ? `<ul class="list">${ops.map((o) => {
-      const [l, cls, sg] = OPL[o.type];
-      const d = parseD(o.date);
-      return `<li class="item" data-action="${o.tx ? 'edit-entry' : 'edit-op'}" data-id="${o.id}"><div class="grow"><div class="t">${l}${o.tx ? ' (от бюджета)' : ''}${o.fundId !== f.id ? ` · ${esc(fund(o.fundId)?.name || '?')}` : ''}</div><div class="s">${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}${o.note ? ' · ' + esc(o.note) : ''}</div></div><div class="num ${cls}">${sg}${money(o.amount)}</div></li>`;
-    }).join('')}</ul>` : empty('🕘', 'Още няма движения.')}</div>`;
+    <h2 style="margin:18px 2px 0">История</h2>${ops.length ? fundHistory(f, ops, OPL) : `<div class="card">${empty('🕘', 'Още няма движения.')}</div>`}`;
+}
+// Историята на фонд, групирана по месеци: заглавие „декември 2026 · +45,00 €“ и движенията под него
+function fundHistory(f, ops, OPL) {
+  const groups = [];
+  for (const o of ops) {
+    const ym = o.date.slice(0, 7);
+    let g = groups[groups.length - 1];
+    if (!g || g.ym !== ym) groups.push((g = { ym, list: [], dep: 0, wd: 0 }));
+    g.list.push(o);
+    if (o.type === 'deposit') g.dep += o.amount; else if (o.type === 'withdraw') g.wd += o.amount;
+  }
+  return groups.map((g) => {
+    const [y, m] = g.ym.split('-').map(Number);
+    const net = round2(g.dep - g.wd);
+    const parts = [g.dep ? `вноски ${money(g.dep)}` : '', g.wd ? `тегления ${money(g.wd)}` : ''].filter(Boolean).join(' · ');
+    return `<div class="day-head month-head"><span>${MONTHS[m - 1][0].toUpperCase() + MONTHS[m - 1].slice(1)} ${y}${parts && g.dep && g.wd ? ` <span class="small muted">(${parts})</span>` : ''}</span><span class="num ${net > 0 ? 'sav' : net < 0 ? 'neg' : 'muted'}">${net ? money(net, true) : ''}</span></div>
+      <div class="card" style="margin-top:0;padding:4px 14px"><ul class="list">${g.list.map((o) => {
+        const [l, cls, sg] = OPL[o.type];
+        const d = parseD(o.date);
+        return `<li class="item" data-action="${o.tx ? 'edit-entry' : 'edit-op'}" data-id="${o.id}"><div class="grow"><div class="t">${l}${o.tx ? ' (от бюджета)' : ''}${o.fundId !== f.id ? ` · ${esc(fund(o.fundId)?.name || '?')}` : ''}</div><div class="s">${d.getDate()} ${MONTHS[d.getMonth()]}${o.note ? ' · ' + esc(o.note) : ''}</div></div><div class="num ${cls}">${sg}${money(o.amount)}</div></li>`;
+      }).join('')}</ul></div>`;
+  }).join('');
 }
 
 function viewSettings() {
