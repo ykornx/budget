@@ -48,6 +48,90 @@ const WEEKDAYS = ['неделя', 'понеделник', 'вторник', 'с�
 const COLORS = ['#0f766e', '#2563eb', '#7c3aed', '#db2777', '#dc2626', '#ea580c', '#ca8a04', '#65a30d', '#0891b2', '#475569', '#9333ea', '#0d9488'];
 const EMOJIS = ['🛒', '💡', '🏠', '⛽', '🚗', '🚌', '💊', '🩺', '🧸', '👶', '🎓', '👕', '👟', '🎬', '🎮', '🍽️', '☕', '🍺', '🎁', '✈️', '🏖️', '🐶', '💇', '🏋️', '📱', '💻', '📚', '🔧', '🧹', '🧾', '📦', '💳', '💼', '🎉', '🧑‍💻', '🔑', '📈', '↩️', '💰', '🏦', '🛟', '🎯', '🌱', '❤️', '⭐', '🏥', '🚿', '🔥'];
 
+// ---------- Линейни иконки (вграден SVG, без външни файлове) ----------
+// Всяка иконка е 24×24 с линии; цветът идва от currentColor. Емоджи без съответствие се показва както е.
+const ICONS = (() => {
+  const p = (d) => `<path d="${d}"/>`, c = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}"/>`, rc = (x, y, w, h, r = 2) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/>`;
+  return {
+    cart: p('M3 4h2l2.4 11h10.2l2-8H6.2') + c(9.5, 19.5, 1.5) + c(17, 19.5, 1.5),
+    bulb: p('M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z'),
+    home: p('M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5'),
+    fuel: p('M4 20V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M3 20h12M4 10h10M14 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3'),
+    car: p('M5 17H3v-5l2.5-5h13l2.5 5v5h-2M9 17h6M3 12h18') + c(7, 17, 2) + c(17, 17, 2),
+    bus: rc(4, 3, 16, 15) + p('M4 11h16M8 18v2.5M16 18v2.5M8 14.5h.01M16 14.5h.01'),
+    pill: p('M10.5 4.5a4.95 4.95 0 0 1 7 7l-6 6a4.95 4.95 0 0 1-7-7zM7.5 7.5l7 7'),
+    pulse: p('M3 12h4l2-5 3 10 2-5h7'),
+    hospital: rc(4, 4, 16, 16, 3) + p('M12 8v8M8 12h8'),
+    face: c(12, 12, 9) + p('M9 10h.01M15 10h.01M9.5 15a3.5 3.5 0 0 0 5 0'),
+    baby: c(12, 13, 8) + p('M12 5a2 2 0 0 0 2-2M9.5 12h.01M14.5 12h.01M10 16a2.8 2.8 0 0 0 4 0'),
+    school: p('M2 9l10-5 10 5-10 5zM6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5M22 9v6'),
+    shirt: p('M8 3L3 6l2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0z'),
+    shoe: p('M3 17v-7l4-1 3 3 4 1 6 2a2 2 0 0 1 1 2v1H3zM3 20h18'),
+    movie: rc(3, 5, 18, 14) + p('M3 9h18M7 5l2 4M12 5l2 4M17 5l2 4'),
+    game: p('M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.5 1.6L15 13H9l-1.5 1.6A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 10.5v3M5.5 12h3M16 11h.01M18 13h.01'),
+    food: p('M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2 0-3.5 2-3.5 6s1.5 5 3.5 5'),
+    coffee: p('M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v3M12 3v3'),
+    beer: p('M6 5h10v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM16 8h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M9.5 9v8M12.5 9v8'),
+    gift: rc(3, 8, 18, 4, 1) + p('M5 12v8h14v-8M12 8v12M12 8C11 5 7 4 7 6.5S10 8 12 8zm0 0c1-3 5-4 5-1.5S14 8 12 8z'),
+    plane: p('M16 10h4a2 2 0 0 1 0 4h-4l-4 7H9l2-7H7l-2 2H2l2-4-2-4h3l2 2h4L9 3h3z'),
+    sun: c(12, 12, 4) + p('M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'),
+    paw: c(8, 6.5, 1.7) + c(16, 6.5, 1.7) + c(4.5, 11.5, 1.7) + c(19.5, 11.5, 1.7) + p('M12 12c-3 0-5 3.5-5 5.5S9 20.5 12 20.5s5-1 5-3S15 12 12 12z'),
+    scissors: c(6, 6, 3) + c(6, 18, 3) + p('M8.6 8.6L20 20M8.6 15.4L20 4'),
+    gym: p('M3 10v4M21 10v4M6 7v10M18 7v10M6 12h12'),
+    phone: rc(7, 3, 10, 18) + p('M11 17.5h2'),
+    laptop: rc(4, 5, 16, 11, 1.5) + p('M2 19.5h20'),
+    book: p('M5 4h11a3 3 0 0 1 3 3v14H8a3 3 0 0 1-3-3zM5 18a3 3 0 0 1 3-3h11'),
+    tool: p('M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z'),
+    sparkle: p('M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 3v4M17 5h4'),
+    receipt: p('M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h4'),
+    box: p('M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9'),
+    card: rc(3, 5, 18, 14) + p('M3 10h18M7 15h3'),
+    briefcase: rc(3, 7, 18, 13) + p('M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18'),
+    party: p('M4 20l4-12 8 8zM14 4v2M19 9h2M17 6l2-2M12 8l1-1'),
+    key: c(8, 15, 4) + p('M10.8 12.2L20 3M17 6l2 2M15 8l2 2'),
+    trend: p('M3 17l6-6 4 4 8-8M15 7h6v6'),
+    undo: p('M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'),
+    cash: rc(2, 6, 20, 12) + c(12, 12, 3) + p('M6 12h.01M18 12h.01'),
+    bank: p('M3 21h18M4 10h16M12 3l9 5H3zM6 10v8M10 10v8M14 10v8M18 10v8'),
+    buoy: c(12, 12, 9) + c(12, 12, 4) + p('M5.6 5.6l3.6 3.6M14.8 14.8l3.6 3.6M18.4 5.6l-3.6 3.6M9.2 14.8l-3.6 3.6'),
+    target: c(12, 12, 9) + c(12, 12, 5) + c(12, 12, 1),
+    plant: p('M12 21v-9M12 12C12 7 8 4 3 4c0 5 4 8 9 8zM12 14c0-4 3-7 8-7 0 4-3 7-8 7'),
+    heart: p('M19.5 12.6L12 20l-7.5-7.4A5 5 0 1 1 12 6a5 5 0 1 1 7.5 6.6z'),
+    star: p('M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3l-5.5 2.9 1-6.2L3 9.6l6.2-.9z'),
+    drop: p('M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z'),
+    fire: p('M12 21a7 7 0 0 0 7-7c0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8a7 7 0 0 0 7 7z'),
+    pig: p('M4 11.5a7 6 0 0 1 12.5-3.5H19l-.5 3 2 1v3.5h-2l-2 2v3h-3v-2h-4v2h-3v-3.5A6 6 0 0 1 4 11.5zM15.5 11h.01M9 8h3'),
+    folder: p('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'),
+    scale: p('M12 4v16M8 20h8M5 8h14M5 8l-3 6a3 3 0 0 0 6 0zM19 8l-3 6a3 3 0 0 0 6 0z'),
+    repeat: p('M4 12V9a3 3 0 0 1 3-3h13l-3-3M20 12v3a3 3 0 0 1-3 3H4l3 3'),
+    coin: c(12, 12, 9) + p('M14.5 9.5A2.5 2 0 0 0 12 8c-1.5 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.8 2.5 2-1 2-2.5 2a2.5 2 0 0 1-2.5-1.5M12 6.5V8M12 16v1.5'),
+    bolt: p('M13 3L4 14h7l-1 7 9-11h-7z'),
+    store: p('M3 9l1.5-5h15L21 9M3 9v1a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0V9M3 9h18M5 12.5V20h14v-7.5M10 20v-4h4v4'),
+    medal: c(12, 15, 5) + p('M8.5 11.5L6 3h4l2 5 2-5h4l-2.5 8.5'),
+    ticket: p('M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM14 6v12'),
+    help: c(12, 12, 9) + p('M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01'),
+    wallet: p('M4 7a2 2 0 0 1 2-2h11v4M4 7v10a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2zM16 14h.01'),
+    chart: p('M4 20V10M10 20V4M16 20v-7M22 20H2')
+  };
+})();
+const ICON_OF = {
+  '🛒': 'cart', '🧺': 'cart', '💡': 'bulb', '🏠': 'home', '🏡': 'home', '⛽': 'fuel', '🚗': 'car', '🚙': 'car', '🚌': 'bus', '🚇': 'bus', '💊': 'pill', '🩺': 'pulse', '🏥': 'hospital',
+  '🧸': 'face', '👧': 'face', '👦': 'face', '👶': 'baby', '🎓': 'school', '👕': 'shirt', '👗': 'shirt', '👟': 'shoe', '🎬': 'movie', '🎮': 'game', '🍽': 'food', '🍕': 'food', '🍔': 'food',
+  '☕': 'coffee', '🍺': 'beer', '🍷': 'beer', '🎁': 'gift', '✈': 'plane', '🏖': 'sun', '🌴': 'sun', '🐶': 'paw', '🐱': 'paw', '💇': 'scissors', '🏋': 'gym', '📱': 'phone', '💻': 'laptop',
+  '🧑‍💻': 'laptop', '📚': 'book', '📖': 'book', '🔧': 'tool', '🛠': 'tool', '🧹': 'sparkle', '🧾': 'receipt', '📦': 'box', '💳': 'card', '💼': 'briefcase', '🎉': 'party', '🔑': 'key',
+  '📈': 'trend', '💹': 'trend', '↩': 'undo', '💰': 'wallet', '💵': 'cash', '💶': 'cash', '🏦': 'bank', '🛟': 'buoy', '🎯': 'target', '🌱': 'plant', '❤': 'heart', '⭐': 'star', '🚿': 'drop',
+  '💧': 'drop', '🔥': 'fire', '🐷': 'pig', '🐖': 'pig', '🗂': 'folder', '⚖': 'scale', '🔁': 'repeat', '🪙': 'coin', '⚡': 'bolt', '🏪': 'store', '🥇': 'medal', '🥈': 'medal', '🎟': 'ticket',
+  '❔': 'help', '📊': 'chart', '🏧': 'cash'
+};
+const iconKey = (e) => ICON_OF[String(e || '').replace(/️/g, '')];
+const svgIcon = (k) => `<svg class="li" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+const icoStyle = () => S?.settings?.iconStyle || 'emoji';
+// Иконка за вграждане в текст (чипове, лимити, мрежата с категории)
+function ico(e, color) {
+  const k = icoStyle() !== 'emoji' && iconKey(e);
+  return k ? `<span class="lii" style="color:${esc(color || 'currentColor')}">${svgIcon(k)}</span>` : esc(e);
+}
+
 let fmtCache = null;
 function money(n, sign = false) {
   if (!fmtCache || fmtCache.cur !== S.settings.currency) {
@@ -1015,21 +1099,84 @@ function saveStmt() {
 const UI = { offset: 0, offsetBase: 0, filter: 'all', cat: '', search: '', catTab: 'expense', reportType: 'expense', reportMonths: 6, scope: 'period', from: '', to: '', minA: '', maxA: '', showF: false, trendCat: '' };
 
 // ---------- Общи UI ----------
-function toast(msg) {
+// undo = функция за бутона „Отмени“ (по желание)
+function toast(msg, undo) {
   const t = $('#toast');
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200);
+  t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button" class="toast-undo">Отмени</button>' : ''}`;
+  t.classList.toggle('has-btn', !!undo); t.classList.add('show');
+  if (undo) $('.toast-undo', t).onclick = () => { t.classList.remove('show'); clearTimeout(t._h); undo(); };
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), undo ? 5000 : 2200);
+}
+// ---------- Анимации (без вибрация) ----------
+const animOn = () => S?.settings?.anim !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+function applyAnim() { document.body.classList.toggle('no-anim', !animOn()); }
+function shake(el) {
+  if (!el || !animOn()) return;
+  el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+  setTimeout(() => el.classList.remove('shake'), 500);
+}
+// Сумите „изброяват“ до новата стойност. Помни последната показана стойност по ключ (data-key).
+const lastVals = {};
+function countUp(root = document) {
+  for (const el of root.querySelectorAll('[data-count]')) {
+    const to = Number(el.dataset.count), key = el.dataset.key, from = lastVals[key];
+    lastVals[key] = to;
+    if (!animOn() || from === to || (from === undefined && Math.abs(to) < 0.01)) continue;
+    const start = from ?? 0, t0 = performance.now(), dur = 850, sign = el.dataset.sign === '1';
+    if (from !== undefined) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    const step = (now) => {
+      if (!el.isConnected) return;
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = money(k < 1 ? start + (to - start) * e : to, sign);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    el.textContent = money(start, sign); requestAnimationFrame(step);
+  }
+}
+const cnt = (v, key, sign = false) => `data-count="${v}" data-key="${key}"${sign ? ' data-sign="1"' : ''}`;
+function confetti() {
+  if (!animOn()) return;
+  const cv = document.createElement('canvas'); cv.className = 'confetti';
+  const W = (cv.width = innerWidth), H = (cv.height = innerHeight); document.body.append(cv);
+  const g = cv.getContext('2d'), cols = ['#0f766e', '#2dd4bf', '#f59e0b', '#db2777', '#2563eb', '#65a30d', '#f43f5e'];
+  const ps = Array.from({ length: 140 }, () => ({ x: W / 2 + (Math.random() - 0.5) * W * 0.3, y: H * 0.35, vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 14 - 4, r: Math.random() * 6 + 4, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3, c: cols[(Math.random() * cols.length) | 0] }));
+  const t0 = performance.now();
+  const step = (now) => {
+    const t = now - t0; g.clearRect(0, 0, W, H);
+    for (const q of ps) { q.vy += 0.35; q.vx *= 0.99; q.x += q.vx; q.y += q.vy; q.a += q.va; g.save(); g.translate(q.x, q.y); g.rotate(q.a); g.globalAlpha = Math.max(0, 1 - t / 2200); g.fillStyle = q.c; g.fillRect(-q.r / 2, -q.r / 4, q.r, q.r / 2); g.restore(); }
+    if (t < 2200) requestAnimationFrame(step); else cv.remove();
+  };
+  requestAnimationFrame(step);
+}
+// Фондове с цел, които са я достигнали — за конфети при достигане
+const goalsReached = () => new Set(topFunds().filter((f) => { const st = fundStats(f); return st.target > 0 && st.current >= st.target; }).map((f) => f.id));
+function celebrateGoals(before) {
+  const now = goalsReached();
+  const f = [...now].filter((id) => !before.has(id)).map(fund)[0];
+  if (!f) return false;
+  confetti(); setTimeout(() => toast(`🎉 ${f.name} стигна целта ${money(fundStats(f).target)}!`), 150);
+  return true;
 }
 function openSheet(html) {
   $('#sheet-root').innerHTML = `<div class="sheet-backdrop"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
   document.body.style.overflow = 'hidden';
 }
-function closeSheet() { $('#sheet-root').innerHTML = ''; document.body.style.overflow = ''; F = null; }
+function closeSheet() {
+  const root = $('#sheet-root'), bd = root.firstElementChild;
+  document.body.style.overflow = ''; F = null;
+  if (!bd || !animOn()) { root.innerHTML = ''; return; }
+  bd.classList.add('closing'); // плавно прибиране; ако междувременно се отвори друг лист, той не се пипа
+  setTimeout(() => { if (bd.parentNode === root) bd.remove(); }, 200);
+}
 const sheetHead = (title) => `<div class="sheet-head"><h2>${esc(title)}</h2><button class="icon-btn" data-action="close-sheet" aria-label="Затвори">✕</button></div>`;
 // Раздел „Спестявания“ на телефона: превключвател Фондове | Инвестиции | Баланс (на компютъра те са в страничното меню)
 const savTabs = (cur) => `<div class="seg sav-tabs only-mobile">${[['#/funds', 'funds', '🏦 Фондове'], ['#/invest', 'invest', '💹 Инвестиции'], ['#/networth', 'networth', '⚖️ Баланс']]
   .map(([h, k, l]) => `<button data-action="goto" data-href="${h}" class="${k === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-const badge = (icon, color) => `<span class="badge" style="background:${esc(color)}22">${esc(icon)}</span>`;
+function badge(icon, color) {
+  const st = icoStyle(), k = st !== 'emoji' && iconKey(icon);
+  if (!k) return `<span class="badge" style="background:${esc(color)}22">${esc(icon)}</span>`;
+  return `<span class="badge li-${st}" style="${st === 'box' ? `background:${esc(color)}1f;` : ''}color:${esc(color)}">${svgIcon(k)}</span>`;
+}
 const periodBar = (r) => `<div class="period"><button class="icon-btn" data-action="period" data-d="-1" aria-label="Предишен">‹</button>
   <div class="label">${esc(r.label)}${r.offset === 0 ? '<span class="sub">текущ период</span>' : `<span class="sub"><button class="link-btn small" data-action="period" data-d="0">към текущия</button></span>`}</div>
   <button class="icon-btn" data-action="period" data-d="1" aria-label="Следващ">›</button></div>`;
@@ -1048,8 +1195,8 @@ function recordRow(x) {
   if (x.kind === 'fund') {
     const f = fund(x.fundId) || { name: '?', icon: '🏦', color: '#1d4ed8' };
     const dep = x.type === 'deposit';
-    return `<li class="item" data-action="edit-op" data-id="${x.id}">${badge(f.icon, f.color)}
-      <div class="grow"><div class="t">${dep ? 'Вноска' : 'Теглене'}: ${esc(fundName(x.fundId))}</div><div class="s">${esc(x.note || (dep ? 'Към фонд' : 'Обратно в бюджета'))}</div></div>
+    return `<li class="item${UI.flashId === x.id ? ' flash' : ''}" data-action="edit-op" data-id="${x.id}">${badge(f.icon, f.color)}
+      <div class="grow"><div class="t">${dep ? 'Вноска' : 'Теглене'}: ${esc(fundName(x.fundId))}</div><div class="s">${(() => { const t = !dep && x.txId && S.transactions.find((y) => y.id === x.txId); return t ? `→ за ${esc(catName(t.categoryId))}${x.note ? ' · ' + esc(x.note) : ''}` : esc(x.note || (dep ? 'Към фонд' : 'Обратно в бюджета')); })()}</div></div>
       <div class="num sav">${dep ? '−' : '+'}${money(x.amount)}</div></li>`;
   }
   const ps = parts(x);
@@ -1059,7 +1206,7 @@ function recordRow(x) {
   const title = x.merchant || (split ? 'Разделен запис' : catName(ps[0].categoryId));
   const sub = [split ? names : x.merchant ? catName(ps[0].categoryId) : '', x.note].filter(Boolean).join(' · ');
   const future = x.date > today(); // предстоящо плащане (напр. повтаряща се сметка с дата по-късно в месеца)
-  return `<li class="item ${future ? 'future' : ''}" data-action="edit-entry" data-id="${x.id}">${split ? badge('🧾', '#475569') : badge(c.icon, c.color)}
+  return `<li class="item ${future ? 'future' : ''}${UI.flashId === x.id ? ' flash' : ''}" data-action="edit-entry" data-id="${x.id}">${split ? badge('🧾', '#475569') : badge(c.icon, c.color)}
     <div class="grow"><div class="t">${esc(title)}</div>${sub || future ? `<div class="s">${future ? `<span class="tag soon">⏳ предстоящо · ${esc(x.date.slice(8, 10))}.${esc(x.date.slice(5, 7))}</span> ` : ''}${esc(sub)}</div>` : ''}</div>
     ${x.amount ? `<div class="num ${x.type === 'income' ? 'pos' : 'neg'}">${x.type === 'income' ? '+' : '−'}${money(x.amount)}</div>` : '<div class="nosum">без сума</div>'}</li>`;
 }
@@ -1104,7 +1251,7 @@ function viewHome() {
     ? limited.map((c) => {
         const spent = spentOf(c), p = spent / c.limit;
         return `<div class="limit-row" data-action="goto" data-href="#/entries?cat=${c.id}" style="cursor:pointer">
-          <div class="row between"><span>${esc(c.icon)} ${esc(catName(c.id))}</span><span class="num small ${p > 1 ? 'neg' : ''}">${money(spent)} / ${money(c.limit)}</span></div>
+          <div class="row between"><span>${ico(c.icon, c.color)} ${esc(catName(c.id))}</span><span class="num small ${p > 1 ? 'neg' : ''}">${money(spent)} / ${money(c.limit)}</span></div>
           <div class="bar ${barClass(p)}"><span style="width:${Math.min(100, p * 100)}%"></span></div>
           ${p > 1 ? `<div class="small neg">Превишен с ${money(spent - c.limit)}</div>` : ''}</div>`;
       }).join('')
@@ -1115,7 +1262,7 @@ function viewHome() {
   const expHtml = expected.length ? `<div class="card"><h2>Очаквани приходи</h2>${expected.map((c) => {
     const got = spentOf(c), p = got / c.expected;
     const st = p >= 1 ? '✅ получен' : got > 0 ? 'частично' : 'още не е постъпил';
-    return `<div class="limit-row"><div class="row between"><span>${esc(c.icon)} ${esc(c.name)} <span class="small muted">· ${st}</span></span><span class="num small">${money(got)} / ${money(c.expected)}</span></div>
+    return `<div class="limit-row"><div class="row between"><span>${ico(c.icon, c.color)} ${esc(c.name)} <span class="small muted">· ${st}</span></span><span class="num small">${money(got)} / ${money(c.expected)}</span></div>
       <div class="bar"><span style="width:${Math.min(100, p * 100)}%"></span></div></div>`;
   }).join('')}</div>` : '';
 
@@ -1137,19 +1284,56 @@ function viewHome() {
 
   const recent = records(r).slice(0, 8);
 
+  if (S.settings.homeStyle === 'new') {
+    const hide = !!S.settings.hideAmt;
+    // По колко на ден: само за текущия период — свободният остатък, разделен на оставащите дни (вкл. днес)
+    const left = r.offset === 0 ? Math.round((parseD(r.end) - parseD(today())) / 86400000) : 0;
+    const spentP = s.income > 0 ? Math.min(999, Math.round((shownExp / s.income) * 100)) : null;
+    const perDay = left > 0 ? `<div class="perday">
+        ${spentP !== null ? `<div class="ring" style="--p:${Math.min(100, spentP)}%"><i>${spentP}%</i></div>` : ''}
+        <div class="grow">${s.free > 0 ? `<div>Можеш да харчиш по <b class="num">${money(s.free / left)}</b> на ден</div>` : `<div>Харчено е <b class="num">${money(-s.free)}</b> над приходите</div>`}
+          <div class="small sub">Остават ${left} ${left === 1 ? 'ден' : 'дни'} до края на периода${spentP !== null ? ` · похарчени ${spentP}% от приходите` : ''}</div></div></div>` : '';
+    return `<div class="home2${hide ? ' hide' : ''}"><div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="hide-amt" title="${hide ? 'Покажи сумите' : 'Скрий сумите'}" aria-label="${hide ? 'Покажи сумите' : 'Скрий сумите'}">${hide ? '🙈' : '👁'}</button><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm only-desktop" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
+      ${periodBar(r)}
+      ${reviewHomeCard()}
+      ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
+      <div class="card hero">
+        <div class="row between"><span class="small sub">Свободен остатък</span><span class="row small sub" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
+        <div class="big num" ${cnt(s.free, 'free')}>${money(s.free)}</div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">Приходи</div><div class="v num" ${cnt(s.income, 'inc')}>${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
+          <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num" ${cnt(shownExp, 'exp')}>${money(shownExp)}</div>${upLine(upExp, shownExp)}
+            ${delta !== null ? `<div class="delta">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
+          <div class="kpi"><div class="k">Спестени</div><div class="v num" ${cnt(s.savings, 'sav')}>${money(s.savings)}</div>${s.income > 0 ? `<div class="delta">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}</div>
+        </div>
+        ${perDay}
+      </div>
+      ${quickChips()}
+      ${balancesCard(r, s)}
+      <div class="grid-2">
+        <div class="card"><h2>Лимити</h2>${limitsHtml}</div>
+        ${fundsHtml || ''}
+      </div>
+      ${expHtml}
+      ${wealthCard()}
+      <div class="card"><div class="row between"><h2 style="margin:0">Последни записи</h2><a href="#/entries" class="small">Всички ›</a></div>
+        ${recent.length ? `<ul class="list">${recent.map(recordRow).join('')}</ul>` : empty('✍️', hasData ? 'Няма записи за този период.' : 'Добави първия си запис с бутона „+“.')}
+      </div></div>`;
+  }
+
   return `<div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
     ${periodBar(r)}
     ${reviewHomeCard()}
     ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
     <div class="card">
       <div class="row between"><span class="muted small">Свободен остатък</span><span class="row small muted" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
-      <div class="big num ${s.free < 0 ? 'neg' : ''}">${money(s.free)}</div>
+      <div class="big num ${s.free < 0 ? 'neg' : ''}" ${cnt(s.free, 'free')}>${money(s.free)}</div>
       <div class="kpis">
-        <div class="kpi"><div class="k">Приходи</div><div class="v num pos">${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
-        <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num neg">${money(shownExp)}</div>
+        <div class="kpi"><div class="k">Приходи</div><div class="v num pos" ${cnt(s.income, 'inc')}>${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
+        <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num neg" ${cnt(shownExp, 'exp')}>${money(shownExp)}</div>
           ${upLine(upExp, shownExp)}
           ${delta !== null ? `<div class="delta ${delta > 0 ? 'neg' : 'pos'}">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
-        <div class="kpi"><div class="k">Спестени</div><div class="v num sav">${money(s.savings)}</div>
+        <div class="kpi"><div class="k">Спестени</div><div class="v num sav" ${cnt(s.savings, 'sav')}>${money(s.savings)}</div>
           ${s.income > 0 ? `<div class="delta muted">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}</div>
       </div>
     </div>
@@ -1163,6 +1347,20 @@ function viewHome() {
     <div class="card"><div class="row between"><h2 style="margin:0">Последни записи</h2><a href="#/entries" class="small">Всички ›</a></div>
       ${recent.length ? `<ul class="list">${recent.map(recordRow).join('')}</ul>` : empty('✍️', hasData ? 'Няма записи за този период.' : 'Добави първия си запис с бутона „+“.')}
     </div>`;
+}
+
+// Бърз разход: най-честите търговци/категории от последните 90 дни — едно докосване отваря записа попълнен
+function quickChips() {
+  const from = addDays(today(), -90), m = new Map();
+  for (const t of S.transactions) {
+    if (t.type !== 'expense' || t.date < from || t.date > today() || (t.splits && t.splits.length > 1)) continue;
+    const c = cat(t.categoryId); if (!c || c.archived) continue;
+    const merchant = (t.merchant || '').trim(), key = merchant ? merchant.toLowerCase() : '#' + c.id;
+    const x = m.get(key) || { n: 0, merchant, c }; x.n++; m.set(key, x);
+  }
+  const top = [...m.values()].sort((a, b) => b.n - a.n).slice(0, 7);
+  return `<div class="card"><h2>Бърз разход</h2><div class="chips quick">${top.map((x) => `<button type="button" class="chip" data-action="quick-add" data-cat="${x.c.id}" data-m="${esc(x.merchant)}">${ico(x.c.icon, x.c.color)} ${esc(x.merchant || x.c.name)}</button>`).join('')}<button type="button" class="chip add" data-action="new-entry">＋ Друг</button></div>
+    ${top.length ? '' : '<p class="hint">Тук ще се появят най-честите ти разходи, за да ги въвеждаш с едно докосване.</p>'}</div>`;
 }
 
 // На телефона (където няма място в долното меню) — бърз достъп до Инвестиции и Личен баланс.
@@ -1212,7 +1410,7 @@ function entriesTotals(list) {
 }
 function catChips(r) {
   const s = summary(r);
-  const chip = (id, icon, name, amount) => `<button type="button" class="chip cat-chip ${UI.cat === id ? 'on' : ''}" data-action="cat-chip" data-id="${id}">${esc(icon)} ${esc(name)}${amount ? ` <span class="num muted">${money(amount)}</span>` : ''}</button>`;
+  const chip = (id, icon, name, amount) => `<button type="button" class="chip cat-chip ${UI.cat === id ? 'on' : ''}" data-action="cat-chip" data-id="${id}">${ico(icon)} ${esc(name)}${amount ? ` <span class="num muted">${money(amount)}</span>` : ''}</button>`;
   const catsFor = (type) => orderedCats(type, true)
     .map((c) => ({ c, amt: round2((c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0) }))
     .filter(({ c, amt }) => !c.archived || amt)
@@ -1229,11 +1427,52 @@ function catChips(r) {
   return `<div class="chips" style="margin-top:10px">${all}</div>` +
     groups.filter(([, chips]) => chips.length).map(([label, chips]) => `${label ? `<div class="small muted" style="margin:10px 0 0 2px;font-weight:600">${label}</div>` : ''}<div class="chips">${chips.join('')}</div>`).join('');
 }
+// Календарът е за избрания месец; при търсене във „Всички записи“ / „От – до“ остава списъкът.
+function entriesBody(list) {
+  if (S.settings.entView !== 'cal') return groupedList(list);
+  if (UI.scope !== 'period') return `<p class="hint">Календарът е за един месец — при търсене в повече месеци записите са като списък.</p>${groupedList(list)}`;
+  return calendarView(list, periodRange(UI.offset));
+}
+function calendarView(list, r) {
+  const T = today(), days = {};
+  for (const x of list) {
+    const d = (days[x.date] = days[x.date] || { exp: 0, inc: 0, n: 0 });
+    d.n++;
+    if (x.kind === 'tx') { if (x.type === 'income') d.inc += x.amount; else d.exp += x.amount; }
+  }
+  const dates = []; for (let d = r.start; d < r.end; d = addDays(d, 1)) dates.push(d);
+  const max = Math.max(1, ...dates.map((d) => days[d]?.exp || 0));
+  if (!UI.calDay || !inR(UI.calDay, r)) UI.calDay = inR(T, r) ? T : '';
+  const lead = (parseD(r.start).getDay() + 6) % 7; // седмицата започва в понеделник
+  const short = (v) => (v >= 1000 ? (v / 1000).toFixed(1).replace('.', ',') + 'х' : String(Math.round(v)));
+  const cells = dates.map((d) => {
+    const x = days[d], dt = parseD(d), lvl = x?.exp ? Math.round(8 + (x.exp / max) * 42) : 0;
+    const cls = ['cal-d', d === T ? 'today' : '', d > T ? 'fut' : '', d === UI.calDay ? 'sel' : ''].filter(Boolean).join(' ');
+    return `<button type="button" class="${cls}" data-action="cal-day" data-v="${d}"${lvl ? ` style="--h:${lvl}%"` : ''}>
+      <span class="dn">${dt.getDate()}${dt.getDate() === 1 || d === r.start ? ` <small>${MONTHS_S[dt.getMonth()]}</small>` : ''}</span>
+      ${x?.exp ? `<span class="da num"><span class="full">${money(x.exp)}</span><span class="short">${short(x.exp)}</span></span>` : ''}
+      <span class="dots">${x?.inc ? '<i class="inc"></i>' : ''}${d > T && x ? '<i class="soon"></i>' : ''}</span></button>`;
+  }).join('');
+  let exp = 0, inc = 0; for (const d of dates) { exp += days[d]?.exp || 0; inc += days[d]?.inc || 0; }
+  const past = dates.filter((d) => d <= T), free = past.filter((d) => !days[d]?.exp).length;
+  const avg = past.length ? past.reduce((a, d) => a + (days[d]?.exp || 0), 0) / past.length : 0; // предстоящите не влизат
+  const topDays = dates.filter((d) => days[d]?.exp).sort((a, b) => days[b].exp - days[a].exp).slice(0, 3);
+  const sel = UI.calDay ? list.filter((x) => x.date === UI.calDay) : [];
+  return `<div class="cal-wrap"><div class="card cal">
+      <div class="cal-g cal-h">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'].map((w) => `<span>${w}</span>`).join('')}</div>
+      <div class="cal-g">${'<span></span>'.repeat(lead)}${cells}</div>
+      <div class="cal-leg small muted"><span><i class="sw"></i> по-тъмно = повече разходи</span><span><i class="inc"></i> приход</span><span><i class="soon"></i> предстоящо</span></div>
+      <div class="kpis"><div class="kpi"><div class="k">Разходи</div><div class="v num neg">${money(exp)}</div></div><div class="kpi"><div class="k">Средно на ден</div><div class="v num">${money(avg)}</div></div><div class="kpi"><div class="k">Дни без харчене</div><div class="v">${free}</div></div></div>
+      ${topDays.length ? `<div class="small muted" style="margin-top:10px">Най-скъпи дни: ${topDays.map((d) => `<button type="button" class="link-btn small" data-action="cal-day" data-v="${d}">${parseD(d).getDate()} ${MONTHS_S[parseD(d).getMonth()]} · ${money(days[d].exp)}</button>`).join(' ')}</div>` : ''}
+    </div>
+    <div class="cal-day">${UI.calDay ? (sel.length ? groupedList(sel) : `<div class="day-head"><span>${dayLabel(UI.calDay)}</span></div><div class="card">${empty('🌿', 'Няма записи за този ден.')}<button class="btn block" data-action="cal-add" data-v="${UI.calDay}">＋ Запис за този ден</button></div>`) : `<p class="hint">Докосни ден, за да видиш записите му.</p>`}</div></div>`;
+}
 function viewEntries() {
   const r = entriesRange();
   const list = filteredRecords();
   const n = activeFilters();
-  return `<div class="header"><h1>Записи</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="stmt-import">⤓ Извлечение</button><button class="btn sm" data-action="open-table">▦ Таблица</button></span></div>
+  const cal = S.settings.entView === 'cal';
+  return `<div class="header"><h1>Записи</h1><span class="row" style="gap:6px"><button class="icon-btn" data-action="ent-view" title="${cal ? 'Покажи като списък' : 'Покажи като календар'}" aria-label="${cal ? 'Покажи като списък' : 'Покажи като календар'}">${cal ? '☰' : '📅'}</button><button class="btn sm" data-action="stmt-import">⤓ Извлечение</button><button class="btn sm" data-action="open-table">▦ Таблица</button></span></div>
     ${UI.scope === 'period' ? periodBar(r) : `<div class="period"><div class="label">${esc(r.label)}<span class="sub"><button class="link-btn small" data-action="ent-scope" data-v="period">към месеца</button></span></div></div>`}
     <div class="card">
       <div class="row" style="gap:6px"><input class="input grow" id="search" type="search" placeholder="Търси по търговец, бележка, сума…" value="${esc(UI.search)}" autocomplete="off">
@@ -1247,7 +1486,7 @@ function viewEntries() {
       <div id="cat-chips">${catChips(r)}</div>
       <div id="entries-totals">${entriesTotals(list)}</div>
     </div>
-    <div id="entries-list">${groupedList(list)}</div>`;
+    <div id="entries-list">${entriesBody(list)}</div>`;
 }
 
 // ---------- Таблица на месеца (като в Excel) ----------
@@ -1499,9 +1738,9 @@ function viewReports() {
       </div>
       <div class="card">
         <div class="kpis" style="margin-top:0">
-          <div class="kpi"><div class="k">Приходи</div><div class="v num pos">${money(s.income)}</div></div>
+          <div class="kpi"><div class="k">Приходи</div><div class="v num pos" ${cnt(s.income, 'inc')}>${money(s.income)}</div></div>
           <div class="kpi"><div class="k">Разходи</div><div class="v num neg">${money(s.expense)}</div></div>
-          <div class="kpi"><div class="k">Спестени</div><div class="v num sav">${money(s.savings)}</div><div class="delta muted">${s.income > 0 ? Math.round((s.savings / s.income) * 100) + '% от приходите' : '—'}</div></div>
+          <div class="kpi"><div class="k">Спестени</div><div class="v num sav" ${cnt(s.savings, 'sav')}>${money(s.savings)}</div><div class="delta muted">${s.income > 0 ? Math.round((s.savings / s.income) * 100) + '% от приходите' : '—'}</div></div>
         </div>
       </div>
       <div class="card">
@@ -1749,7 +1988,19 @@ function viewSettings() {
       <p class="hint">Например 25-о, ако мислиш бюджета „от заплата до заплата“.</p>
       <label class="field"><span>Валута</span>
         <select class="input" id="set-currency">${['EUR', 'BGN', 'USD', 'GBP'].map((c) => `<option ${c === st.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-      <div class="field"><span>Тема</span>${seg('theme', st.theme, [['auto', 'Автоматично'], ['light', 'Светла'], ['dark', 'Тъмна']])}</div>
+    </div>
+    <div class="card"><h2>Изглед</h2>
+      <div class="field" style="margin-top:0"><span>Тема</span>${seg('theme', st.theme, [['auto', 'Авто'], ['light', 'Светла'], ['dark', 'Тъмна'], ['schedule', 'По график']])}</div>
+      ${st.theme === 'schedule' ? `<div class="grid-2" style="gap:0 10px"><label class="field"><span>Тъмна от</span><input class="input" type="time" id="set-dark-from" value="${esc(st.darkFrom || '20:00')}"></label><label class="field"><span>до</span><input class="input" type="time" id="set-dark-to" value="${esc(st.darkTo || '07:00')}"></label></div>
+        <p class="hint">Вечер темата става тъмна сама, а сутрин се връща светла.</p>` : ''}
+      <div class="field"><span>Начален екран</span>${seg('home-style', st.homeStyle || 'classic', [['classic', 'Класически'], ['new', 'Нов']])}</div>
+      <p class="hint">Новият е с цветна карта, „по колко на ден“, бутони за бърз разход и 👁 за скриване на сумите.</p>
+      <div class="field"><span>Иконки на категориите</span>${seg('icon-style', st.iconStyle || 'emoji', [['emoji', 'Емоджи'], ['box', 'Линейни в поле'], ['line', 'Само линейни']])}</div>
+      <div class="row" style="gap:6px;margin-top:8px">${['🛒', '⛽', '🍽️', '💡', '💊', '🧸', '🎁'].map((e, i) => badge(e, COLORS[[7, 1, 5, 6, 4, 3, 8][i]])).join('')}</div>
+      <div class="field"><span>Записи</span>${seg('ent-view-set', st.entView || 'list', [['list', '☰ Списък'], ['cal', '📅 Календар']])}</div>
+      <p class="hint">Можеш да превключваш и с бутона 📅 / ☰ горе в Записи.</p>
+      <div class="field"><span>Анимации</span>${seg('anim', st.anim === false ? 'off' : 'on', [['on', 'Включени'], ['off', 'Изключени']])}</div>
+      <p class="hint">Изброяване на сумите, плавни ленти и листове, конфети при достигната цел. Плъзни ред в Записи наляво, за да го изтриеш.</p>
     </div>
     <div class="card"><h2>Вход с парола</h2>
       ${Lock.key ? `<p class="small muted" style="margin-top:0">✅ Включен. Данните на това устройство са криптирани.</p>
@@ -2573,6 +2824,8 @@ function route() {
     html = seg1[1] === 'categories' ? viewCategories() : seg1[1] === 'templates' ? viewTemplates() : seg1[1] === 'rules' ? viewRules() : seg1[1] === 'accounts' ? viewAccounts() : seg1[1] === 'recurring' ? viewRecurring() : seg1[1] === 'coins' ? viewCoinTypes() : viewSettings();
   } else html = viewHome();
   $('#view').innerHTML = html;
+  if (path !== lastPath && animOn()) { const v = $('#view'); v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); clearTimeout(route.h); route.h = setTimeout(() => v.classList.remove('enter'), 900); }
+  countUp($('#view'));
   $('#view').classList.toggle('wide', tab === 'table');
   $$('#tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
   $$('#tabbar a[data-also]').forEach((a) => a.classList.toggle('active-m', a.dataset.also.split(' ').includes(tab))); // „Спестявания“ свети и за Инвестиции/Баланс
@@ -2587,7 +2840,7 @@ function render() {
 }
 function refreshEntriesList() {
   const list = filteredRecords();
-  $('#entries-list').innerHTML = groupedList(list);
+  $('#entries-list').innerHTML = entriesBody(list);
   $('#entries-totals').innerHTML = entriesTotals(list);
   const ch = $('#cat-chips'); if (ch) ch.innerHTML = catChips(entriesRange());
 }
@@ -2601,7 +2854,7 @@ function catGrid(type, selected) {
   const extra = selTop && !list.some((c) => c.id === selTop) && cat(selTop) ? [cat(selTop)] : [];
   const subs = selTop ? subsOf(selTop) : [];
   if (selected && selected !== selTop && !subs.some((c) => c.id === selected) && cat(selected)) subs.push(cat(selected));
-  return `<div id="f-cats-wrap"><div class="cat-grid" id="f-cats">${[...list, ...extra].map((c) => `<button type="button" class="cat-opt ${c.id === selTop ? 'on' : ''}" data-action="pick-cat" data-id="${c.id}"><span class="e">${esc(c.icon)}</span><span class="n">${esc(c.name)}</span>${subsOf(c.id).length ? '<span class="small muted" style="line-height:1">▾</span>' : ''}</button>`).join('')}</div>
+  return `<div id="f-cats-wrap"><div class="cat-grid" id="f-cats">${[...list, ...extra].map((c) => `<button type="button" class="cat-opt ${c.id === selTop ? 'on' : ''}" data-action="pick-cat" data-id="${c.id}"><span class="e">${ico(c.icon, c.color)}</span><span class="n">${esc(c.name)}</span>${subsOf(c.id).length ? '<span class="small muted" style="line-height:1">▾</span>' : ''}</button>`).join('')}</div>
     ${subs.length ? `<div class="small muted" style="margin:10px 0 0 2px;font-weight:600">Подкатегория на „${esc(cat(selTop).name)}“</div><div class="chips">
       <button type="button" class="chip ${selected === selTop ? 'on' : ''}" data-action="pick-cat" data-id="${selTop}">Без подкатегория</button>
       ${subs.map((c) => `<button type="button" class="chip ${c.id === selected ? 'on' : ''}" data-action="pick-cat" data-id="${c.id}">${esc(c.icon)} ${esc(c.name)}</button>`).join('')}</div>` : ''}</div>`;
@@ -2619,9 +2872,9 @@ function openEntry(id, preset = {}) {
     amount: t && t.amount ? fmtInput(t.amount) : '',
     categoryId: t?.categoryId || preset.categoryId || '',
     date: t?.date || preset.date || today(),
-    merchant: t?.merchant || '', note: t?.note || '',
+    merchant: t?.merchant || preset.merchant || '', note: t?.note || '',
     splits: t?.splits ? t.splits.map((s) => ({ categoryId: s.categoryId, amount: fmtInput(s.amount) })) : null,
-    catManual: !!t
+    catManual: !!t || !!preset.categoryId
   };
   renderEntry();
   if (!t) setTimeout(() => $('#f-amount')?.focus(), 60);
@@ -2674,8 +2927,8 @@ function saveEntry(more) {
   // Празна сума е позволена: записът се пази като 0 и се показва „без сума“, за да се допълни по-късно.
   const blank = String(F.amount ?? '').trim() === '';
   const amount = blank ? 0 : parseAmt(F.amount);
-  if (!blank && !(amount >= 0)) { toast('Невалидна сума'); $('#f-amount')?.focus(); return; }
-  if (F.splits && !(amount > 0)) { toast('При разделяне въведи обща сума'); $('#f-amount')?.focus(); return; }
+  if (!blank && !(amount >= 0)) { toast('Невалидна сума'); shake($('#f-amount')); $('#f-amount')?.focus(); return; }
+  if (F.splits && !(amount > 0)) { toast('При разделяне въведи обща сума'); shake($('#f-amount')); $('#f-amount')?.focus(); return; }
   let categoryId = F.categoryId, splits = null;
   if (F.splits) {
     const rows = F.splits.map((s) => ({ categoryId: s.categoryId, amount: parseAmt(s.amount) })).filter((s) => s.categoryId && s.amount > 0);
@@ -2686,21 +2939,47 @@ function saveEntry(more) {
     const m = {}; rows.forEach((r) => (m[r.categoryId] = round2((m[r.categoryId] || 0) + r.amount)));
     const merged = Object.entries(m).map(([c, a]) => ({ categoryId: c, amount: a }));
     if (merged.length === 1) categoryId = merged[0].categoryId; else { splits = merged; categoryId = merged[0].categoryId; }
-  } else if (!categoryId) { toast('Избери категория'); return; }
+  } else if (!categoryId) { toast('Избери категория'); shake($('#f-cats')); return; }
   const rec = { type: F.type, amount, categoryId, splits, date: F.date || today(), merchant: F.merchant.trim(), note: F.note.trim() };
   if (F.qr) rec.qr = F.qr.key;
-  if (F.id) Object.assign(S.transactions.find((t) => t.id === F.id), rec);
-  else S.transactions.push({ id: uid(), ts: Date.now(), ...rec });
+  const goals = goalsReached();
+  let newId = null;
+  if (F.id) {
+    const t = Object.assign(S.transactions.find((x) => x.id === F.id), rec);
+    // разход, платен с теглене от фонд: тегленето следва сумата и датата
+    const op = t.fromOp && S.fundOps.find((o) => o.id === t.fromOp);
+    if (op) { if (rec.type === 'expense' && amount > 0) { op.amount = amount; op.date = rec.date; } else { delete op.txId; delete t.fromOp; } }
+  } else { newId = uid(); S.transactions.push({ id: newId, ts: Date.now(), ...rec }); flash(newId); }
   if (rec.merchant && !splits) S.rules[rec.merchant.toLowerCase()] = categoryId;
   if (F.qr?.dev && rec.merchant) (S.qrShops = S.qrShops || {})[F.qr.dev] = rec.merchant; // следващия път касата се познава
   save();
   const type = F.type, date = rec.date, wasEdit = !!F.id;
+  const undo = newId ? () => { S.transactions = S.transactions.filter((t) => t.id !== newId); save(); render(); toast('Записът е премахнат'); } : null;
+  const msg = `✓ Записано${amount ? ': ' + money(amount) : ''}`;
   if (more) {
-    toast('Записано ✓');
+    toast(msg, undo);
     F = { form: 'entry', id: null, type, amount: '', categoryId: '', date, merchant: '', note: '', splits: null, catManual: false, qr: null };
     renderEntry(); render();
     setTimeout(() => $('#f-amount')?.focus(), 60);
-  } else { closeSheet(); render(); toast(wasEdit ? 'Промените са запазени' : 'Записано ✓'); }
+  } else { closeSheet(); render(); toast(wasEdit ? 'Промените са запазени' : msg, undo); }
+  celebrateGoals(goals);
+}
+// Новият/върнатият ред светва за момент в списъка
+function flash(id) { UI.flashId = id; clearTimeout(flash.h); flash.h = setTimeout(() => (UI.flashId = null), 1200); }
+// Изтриване с „Отмени“ (плъзгане наляво или бутона „Изтрий“)
+// Теглене от фонд и свързаният с него разход се трият и връщат заедно.
+function deleteRecord(kind, id) {
+  const listOf = (k) => (k === 'fund' ? S.fundOps : S.transactions);
+  const take = (k, rid) => { const a = listOf(k), i = a.findIndex((x) => x.id === rid); return i < 0 ? null : { k, i, rec: a.splice(i, 1)[0] }; };
+  const main = take(kind, id);
+  if (!main) return;
+  const pairId = kind === 'fund' ? main.rec.txId : main.rec.fromOp;
+  const pair = pairId ? take(kind === 'fund' ? 'tx' : 'fund', pairId) : null;
+  save(); render();
+  toast(pair ? 'Тегленето и разходът са изтрити' : kind === 'fund' ? 'Движението е изтрито' : 'Записът е изтрит', () => {
+    for (const x of [main, pair].filter(Boolean)) { const a = listOf(x.k); if (!a.some((y) => y.id === x.rec.id)) a.splice(Math.min(x.i, a.length), 0, x.rec); }
+    flash(main.rec.id); save(); render(); toast('Върнат ✓');
+  });
 }
 
 // --- Касова бележка: QR код ---
@@ -2822,15 +3101,22 @@ const QR = {
 function openOp(id, preset = {}) {
   const o = id ? S.fundOps.find((x) => x.id === id) : null;
   const activeFunds = S.funds.filter((f) => !f.archived);
-  F = { form: 'op', id: o?.id || null, fundId: o?.fundId || preset.fundId || activeFunds[0]?.id || '', type: o?.type || preset.type || 'deposit', amount: o ? fmtInput(o.amount) : '', date: o?.date || today(), note: o?.note || '', fromEntry: !!preset.fromEntry };
+  F = { form: 'op', id: o?.id || null, fundId: o?.fundId || preset.fundId || activeFunds[0]?.id || '', type: o?.type || preset.type || 'deposit', amount: o ? fmtInput(o.amount) : '', date: o?.date || today(), note: o?.note || '', fromEntry: !!preset.fromEntry, txId: o?.txId || null, wcat: (o?.txId && S.transactions.find((t) => t.id === o.txId)?.categoryId) || '' };
   if (!S.funds.length) { toast('Първо създай фонд'); F = null; location.hash = '#/funds'; return; }
   renderOp();
   if (!o) setTimeout(() => $('#f-amount')?.focus(), 60);
 }
 function syncOp() {
   if (!F || F.form !== 'op') return;
-  F.amount = $('#f-amount')?.value ?? F.amount; F.date = $('#f-date')?.value || F.date; F.note = $('#f-note')?.value ?? F.note; F.fundId = $('#f-fund')?.value || F.fundId;
+  F.amount = $('#f-amount')?.value ?? F.amount; F.date = $('#f-date')?.value || F.date; F.note = $('#f-note')?.value ?? F.note; F.fundId = $('#f-fund')?.value || F.fundId; F.wcat = $('#f-wcat')?.value ?? F.wcat;
 }
+// Теглене от аварийния фонд (и подфондовете му) изисква да се избере за какъв разход са парите.
+// Старите тегления без свързан разход остават както са.
+function fundNeedsPurpose(fid) {
+  const f = fund(fid), r = f?.parentId ? fund(f.parentId) : f;
+  return !!r && (r.kind === 'emergency' || r.name.trim().toLowerCase() === 'касичка');
+}
+const withdrawPurpose = () => F.type === 'withdraw' && fundNeedsPurpose(F.fundId) && (!F.id || !!F.txId);
 function renderOp() {
   const f = fund(F.fundId);
   const isInv = f?.kind === 'investment';
@@ -2843,6 +3129,8 @@ function renderOp() {
     <div class="field">${seg('op-type', F.type, opts)}</div>
     <p class="hint">${F.type === 'deposit' ? 'Парите излизат от бюджета и отиват във фонда. Не се броят за разход.' : F.type === 'withdraw' ? 'Парите се връщат от фонда в бюджета.' : F.type === 'opening' ? 'Сумата, която вече е била във фонда, преди да започнеш да го водиш тук. Замества предишното начално салдо (не се добавя към него). Не засяга бюджета.' : 'Въведи текущата пазарна стойност на целия фонд. Не засяга бюджета.'}</p>
     <label class="field"><span>${F.type === 'value' ? 'Текуща стойност' : F.type === 'opening' ? 'Начално салдо' : 'Сума'} (${esc(S.settings.currency)})</span><input id="f-amount" class="input amount-input num" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(F.amount)}"></label>
+    ${withdrawPurpose() ? `<label class="field"><span>За какво ще се използват парите? (задължително)</span>${catSelect('expense', F.wcat, 'id="f-wcat"').replace(/<option value="([^"]+)"[^>]*>[^<]*<\/option>/g, (o, id) => (cat(id)?.fundId ? '' : o))}</label>
+      <p class="hint">Сумата влиза в бюджета и веднага отива за този разход: разходите растат, спестеното намалява, а свободният остатък не се променя.</p>` : ''}
     <label class="field"><span>Дата</span><input id="f-date" type="date" class="input" value="${esc(F.date)}"></label>
     <label class="field"><span>Бележка (по желание)</span><input id="f-note" class="input" value="${esc(F.note)}" placeholder="${F.type === 'withdraw' ? 'напр. ремонт на колата' : ''}"></label>
     <div class="sheet-actions">${F.id ? `<button class="btn danger" data-action="del-op">Изтрий</button>` : ''}<button class="btn primary" data-action="save-op">Запази</button></div>`);
@@ -2850,17 +3138,31 @@ function renderOp() {
 function saveOp() {
   syncOp();
   const amount = parseAmt(F.amount);
-  if (!(amount > 0) && !(F.type === 'value' && amount === 0)) { toast('Въведи сума'); return; }
+  if (!(amount > 0) && !(F.type === 'value' && amount === 0)) { toast('Въведи сума'); shake($('#f-amount')); return; }
   if (!F.fundId) { toast('Избери фонд'); return; }
+  const wantTx = withdrawPurpose();
+  if (wantTx && !F.wcat) { toast('Избери за какво ще се използват парите'); shake($('#f-wcat')); $('#f-wcat')?.focus(); return; }
+  const goals = goalsReached();
   const rec = { fundId: F.fundId, type: F.type, amount, date: F.date || today(), note: F.note.trim() };
   // Началното салдо е едно за фонд: новото замества старото (не се добавя към него)
   if (rec.type === 'opening') {
     const old = S.fundOps.filter((o) => o.fundId === rec.fundId && o.type === 'opening' && o.id !== F.id);
     if (old.length) S.fundOps = S.fundOps.filter((o) => !old.includes(o));
   }
-  if (F.id) Object.assign(S.fundOps.find((o) => o.id === F.id), rec);
-  else S.fundOps.push({ id: uid(), ts: Date.now(), ...rec });
-  save(); closeSheet(); render(); toast('Записано ✓');
+  let op;
+  if (F.id) op = Object.assign(S.fundOps.find((o) => o.id === F.id), rec);
+  else { op = { id: uid(), ts: Date.now(), ...rec }; S.fundOps.push(op); flash(op.id); }
+  // Свързан разход: същата сума и дата, в избраната категория
+  const linked = op.txId && S.transactions.find((t) => t.id === op.txId);
+  if (wantTx) {
+    const tx = { type: 'expense', amount, categoryId: F.wcat, splits: null, date: rec.date, note: rec.note || `от ${fundName(rec.fundId)}`, fromOp: op.id };
+    if (linked) Object.assign(linked, tx);
+    else { const id = uid(); S.transactions.push({ id, ts: Date.now(), merchant: '', ...tx }); op.txId = id; }
+  } else if (linked) { S.transactions = S.transactions.filter((t) => t !== linked); delete op.txId; }
+  else delete op.txId;
+  const msg = wantTx ? `✓ ${money(amount)} от фонда → ${catName(F.wcat)}` : 'Записано ✓';
+  save(); closeSheet(); render(); toast(msg);
+  celebrateGoals(goals);
 }
 
 // --- Категории ---
@@ -3074,8 +3376,10 @@ function exportCsv() {
 }
 
 function applyTheme() {
-  const t = S.settings.theme;
+  let t = S.settings.theme;
+  if (t === 'schedule') t = scheduleDark() ? 'dark' : 'light';
   if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  applyAnim();
 }
 
 // ---------- Събития ----------
@@ -3111,6 +3415,15 @@ document.addEventListener('click', (e) => {
     case 'stmt-save': saveStmt(); break;
     case 'cat-tab': UI.catTab = d.v; render(); break;
     case 'theme': S.settings.theme = d.v; applyTheme(); save(); render(); break;
+    case 'home-style': S.settings.homeStyle = d.v; save(); render(); break;
+    case 'icon-style': S.settings.iconStyle = d.v; save(); render(); break;
+    case 'anim': S.settings.anim = d.v === 'on'; applyAnim(); save(); render(); break;
+    case 'ent-view-set': S.settings.entView = d.v; save(); render(); break;
+    case 'ent-view': S.settings.entView = S.settings.entView === 'cal' ? 'list' : 'cal'; save(); render(); break;
+    case 'cal-day': UI.calDay = d.v; refreshEntriesList(); break;
+    case 'cal-add': openEntry(null, { date: d.v }); break;
+    case 'hide-amt': S.settings.hideAmt = !S.settings.hideAmt; save(); render(); break;
+    case 'quick-add': openEntry(null, { type: 'expense', categoryId: d.cat, merchant: d.m }); break;
 
     case 'new-entry': openEntry(null); break;
     case 'qr-scan': QR.open(); break;
@@ -3160,7 +3473,7 @@ document.addEventListener('click', (e) => {
     }
     case 'save-entry': saveEntry(!!d.more); break;
     case 'del-entry':
-      if (confirm('Да изтрия ли записа?')) { S.transactions = S.transactions.filter((t) => t.id !== F.id); save(); closeSheet(); render(); toast('Изтрит'); }
+      { const id = F.id; closeSheet(); deleteRecord('tx', id); }
       break;
 
     case 'new-op': openOp(null, { fundId: d.fund, type: d.type }); break;
@@ -3168,7 +3481,7 @@ document.addEventListener('click', (e) => {
     case 'op-type': syncOp(); F.type = d.v; renderOp(); break;
     case 'save-op': saveOp(); break;
     case 'del-op':
-      if (confirm('Да изтрия ли движението?')) { S.fundOps = S.fundOps.filter((o) => o.id !== F.id); save(); closeSheet(); render(); toast('Изтрито'); }
+      { const id = F.id; closeSheet(); deleteRecord('fund', id); }
       break;
 
     case 'new-cat': openCat(null); break;
@@ -3347,6 +3660,7 @@ document.addEventListener('change', (e) => {
   if (t.id === 'c-type') { updateCoinPreview(); return; }
   if (t.id === 'set-lockmin') { S.settings.lockMin = Number(t.value); save(); toast('Запазено'); return; }
   if (t.id === 'set-currency') { S.settings.currency = t.value; save(); render(); return; }
+  if (t.id === 'set-dark-from' || t.id === 'set-dark-to') { if (t.value) { S.settings[t.id === 'set-dark-from' ? 'darkFrom' : 'darkTo'] = t.value; save(); applyTheme(); } return; }
   if ((t.id === 'restore-file' || t.id === 'inv-import-file') && t.files[0]) { restoreFile(t.files[0]); t.value = ''; return; }
   if (t.dataset.change === 'rule-cat') { S.rules[t.dataset.key] = t.value; save(); toast('Запазено'); return; }
   if (t.dataset.change === 'op-fund') { syncOp(); renderOp(); return; }
@@ -3369,6 +3683,52 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Enter' && e.target.id === 'rule-name') $('[data-action="add-rule"]').click();
 });
+
+// ---------- Плъзгане на ред наляво = изтриване (с „Отмени“) ----------
+const Swipe = { el: null, x0: 0, y0: 0, dx: 0, on: false, block: false };
+document.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const el = e.target.closest('#view .item[data-action="edit-entry"], #view .item[data-action="edit-op"]');
+  if (!el) return;
+  Object.assign(Swipe, { el, x0: e.clientX, y0: e.clientY, dx: 0, on: false });
+});
+document.addEventListener('pointermove', (e) => {
+  const s = Swipe; if (!s.el) return;
+  const dx = e.clientX - s.x0, dy = e.clientY - s.y0;
+  if (!s.on) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { s.el = null; return; } // превъртане
+    if (dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.3) { s.on = true; s.el.classList.add('swiping'); try { s.el.setPointerCapture(e.pointerId); } catch { /* */ } }
+    else return;
+  }
+  s.dx = Math.min(0, dx);
+  s.el.style.transform = `translateX(${s.dx}px)`;
+  s.el.classList.toggle('swipe-arm', s.dx < -Math.min(110, s.el.offsetWidth * 0.33));
+});
+function swipeEnd() {
+  const s = Swipe, el = s.el; s.el = null;
+  if (!el || !s.on) return;
+  s.block = true; setTimeout(() => (s.block = false), 50); // да не се отвори записът след плъзгането
+  el.classList.remove('swiping');
+  if (el.classList.contains('swipe-arm')) {
+    const kind = el.dataset.action === 'edit-op' ? 'fund' : 'tx', id = el.dataset.id;
+    if (!animOn()) { deleteRecord(kind, id); return; }
+    el.style.transform = 'translateX(-110%)'; el.classList.add('gone');
+    setTimeout(() => deleteRecord(kind, id), 230);
+  } else { el.style.transform = ''; el.classList.remove('swipe-arm'); }
+}
+document.addEventListener('pointerup', swipeEnd);
+document.addEventListener('pointercancel', swipeEnd);
+document.addEventListener('click', (e) => { if (Swipe.block) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+// ---------- Тъмна тема по график ----------
+const hm = (s) => { const [h, m] = String(s || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+function scheduleDark() {
+  const n = new Date(), now = n.getHours() * 60 + n.getMinutes();
+  const a = hm(S.settings.darkFrom || '20:00'), b = hm(S.settings.darkTo || '07:00');
+  return a <= b ? now >= a && now < b : now >= a || now < b;
+}
+setInterval(() => { if (S?.settings?.theme === 'schedule') applyTheme(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S?.settings?.theme === 'schedule') applyTheme(); });
 
 window.addEventListener('hashchange', () => {
   closeSheet(); render();
