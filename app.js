@@ -249,6 +249,7 @@ let S = null;
 let saveTimer = null;
 let saveChain = Promise.resolve();
 function save() {
+  dropMemo();
   if (S) S.updatedAt = Math.max(Date.now(), (S.updatedAt || 0) + 1);
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 150);
@@ -294,13 +295,28 @@ const Sync = {
   async record() { return { ...(await Lock.encrypt(S)), ts: S.updatedAt || 0 }; },
   async saveCfg() {
     if (!this.cfg || !Lock.key) return;
-    await Store.set('sync', { gistId: this.cfg.gistId, baseTs: this.cfg.baseTs || 0, tok: await Lock.encryptRaw(this.token) });
+    await Store.set('sync', { gistId: this.cfg.gistId, baseTs: this.cfg.baseTs || 0, last: this.lastOk || 0, tok: await Lock.encryptRaw(this.token) });
   },
   async load() {
     const c = await Store.get('sync').catch(() => null);
     if (!c || !Lock.key) return;
-    try { this.token = await Lock.decryptRaw(c.tok); this.cfg = { gistId: c.gistId, baseTs: c.baseTs || 0 }; }
+    try { this.token = await Lock.decryptRaw(c.tok); this.cfg = { gistId: c.gistId, baseTs: c.baseTs || 0 }; this.lastOk = c.last || 0; }
     catch { this.cfg = null; this.token = null; }
+  },
+  // Веднъж на ден (при отваряне или връщане в приложението): пълна проверка и качване/сваляне на промените.
+  async daily() {
+    if (!this.on || Date.now() - (this.lastOk || 0) < 20 * 3600000) return false;
+    const before = this.lastOk;
+    await this.pull();
+    if (this.dirty) await this.push();
+    if (this.lastOk > before && !this.status) toast('🔄 Ежедневна синхронизация ✓');
+    return true;
+  },
+  lastText() {
+    if (!this.lastOk) return 'още няма';
+    const d = new Date(this.lastOk), t = d.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
+    const k = ymd(d);
+    return k === today() ? `днес в ${t}` : k === addDays(today(), -1) ? `вчера в ${t}` : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} в ${t}`;
   },
   async disconnect() { this.cfg = null; this.token = null; this.status = ''; clearTimeout(this.timer); await Store.set('sync', null); },
   schedule() {
@@ -308,7 +324,7 @@ const Sync = {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.push(), 2500);
   },
-  setStatus(s) { this.status = s; if (s === '') this.lastOk = Date.now(); if (location.hash.startsWith('#/settings') && !F) render(); },
+  setStatus(s) { this.status = s; if (s === '') { this.lastOk = Date.now(); this.saveCfg().catch(() => {}); } if (location.hash.startsWith('#/settings') && !F) render(); },
   async pull(manual) {
     if (!this.on) return;
     if (this.busy) { this.again = true; return; }
@@ -367,8 +383,27 @@ function flushSave() {
 }
 
 // ---------- Справки ----------
-const cat = (id) => S.categories.find((c) => c.id === id);
-const fund = (id) => S.funds.find((f) => f.id === id);
+// Бърз кеш: категории/фондове по id, записи по месец и готови сметки за период.
+// Изчиства се при всеки запис (save) и при всяко рисуване (render), а и когато S бъде заменено.
+let memo = null;
+function M() {
+  if (memo && memo.S === S) return memo;
+  const byMonth = new Map();
+  for (const t of S.transactions) { const k = t.date.slice(0, 7); let a = byMonth.get(k); if (!a) byMonth.set(k, (a = [])); a.push(t); }
+  memo = { S, sum: new Map(), cat: new Map(S.categories.map((c) => [c.id, c])), fund: new Map(S.funds.map((f) => [f.id, f])), byMonth };
+  return memo;
+}
+const dropMemo = () => { memo = null; };
+const cat = (id) => M().cat.get(id) || S.categories.find((c) => c.id === id);
+const fund = (id) => M().fund.get(id) || S.funds.find((f) => f.id === id);
+// Записите, които може да попадат в периода r (по календарни месеци; за дълги периоди — всички)
+function txIn(r) {
+  if (r.start < '1900' || r.end > '9000' || parseD(r.end) - parseD(r.start) > 400 * 86400000) return S.transactions;
+  const out = [], bm = M().byMonth, d = parseD(r.start); d.setDate(1);
+  const last = addDays(r.end, -1).slice(0, 7);
+  for (let k = ymd(d).slice(0, 7); k <= last; d.setMonth(d.getMonth() + 1), k = ymd(d).slice(0, 7)) { const a = bm.get(k); if (a) out.push(...a); }
+  return out;
+}
 const catsOf = (type, withArchived = false) => S.categories.filter((c) => c.type === type && (withArchived || !c.archived));
 const topCats = (type, withArchived = false) => catsOf(type, withArchived).filter((c) => !c.parentId);
 const subsOf = (id, withArchived = false) => S.categories.filter((c) => c.parentId === id && (withArchived || !c.archived));
@@ -415,9 +450,14 @@ function periodRange(offset = 0) {
 const inR = (date, r) => date >= r.start && date < r.end;
 
 function summary(r) {
+  const key = r.start + '|' + r.end, cache = M().sum;
+  if (!cache.has(key)) cache.set(key, calcSummary(r));
+  return cache.get(key);
+}
+function calcSummary(r) {
   let income = 0, expense = 0, deposits = 0, withdrawals = 0;
   const byCat = {}, byTop = {}, byFund = {};
-  for (const t of S.transactions) {
+  for (const t of txIn(r)) {
     if (!inR(t.date, r)) continue;
     if (t.type === 'income') income += t.amount; else expense += t.amount;
     for (const p of parts(t)) {
@@ -746,20 +786,27 @@ function openRec(id) {
     <label class="field"><span>Категория</span>${catSelect('expense', b?.categoryId || bills?.id || '', 'id="r-cat"')}</label>
     <label class="field"><span>Фиксирана сума (по желание)</span><input class="input num" id="r-amount" inputmode="decimal" placeholder="празно = без сума" value="${esc(b?.amount ? fmtInput(b.amount) : '')}"></label>
     <p class="hint">Остави сумата празна за сметки, които са различни всеки месец (ток, вода). Промяната важи за следващите месеци.</p>
+    <label class="field"><span>Плаща се на (за напомняне)</span><select class="input" id="r-day"><option value="">— без конкретен ден —</option>${Array.from({ length: 31 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${b?.day === d ? 'selected' : ''}>${d}-о число</option>`).join('')}</select></label>
+    <p class="hint">С ден на плащане сметката излиза в „🔔 Плащания“ на началния екран 5 дни преди срока и остава там, докато не въведеш сумата.</p>
     <div class="sheet-actions">${b ? '<button class="btn danger" data-action="del-rec">Изтрий</button>' : ''}<button class="btn primary" data-action="save-rec">Запази</button></div>`);
   if (!b) setTimeout(() => $('#r-name')?.focus(), 60);
 }
 function saveRec() {
   if (F.loan) { const b = S.recurring.find((x) => x.id === F.id); const c = $('#r-cat').value; if (b && c) b.categoryId = c; save(); closeSheet(); render(); toast('Запазено ✓'); return; }
-  const name = $('#r-name').value.trim(), categoryId = $('#r-cat').value, raw = $('#r-amount').value.trim();
+  const name = $('#r-name').value.trim(), categoryId = $('#r-cat').value, raw = $('#r-amount').value.trim(), day = Number($('#r-day')?.value) || null;
   const amount = raw ? parseAmt(raw) : null;
   if (!name) { toast('Въведи име'); return; }
   if (!categoryId) { toast('Избери категория'); return; }
   if (raw && !(amount > 0)) { toast('Невалидна сума'); return; }
   S.recurring = S.recurring || [];
-  if (F.id) Object.assign(S.recurring.find((x) => x.id === F.id), { name, categoryId, amount });
-  else {
-    const b = { id: uid(), name, categoryId, amount };
+  if (F.id) {
+    const b = S.recurring.find((x) => x.id === F.id);
+    Object.assign(b, { name, categoryId, amount, day });
+    // Записът за текущия месец, ако още е без сума, взима новия ден на плащане
+    const cur = periodRange(0), t = S.transactions.find((x) => x.id === `rec-${b.id}-${cur.start}`);
+    if (t && !t.amount) t.date = day ? dayInPeriod(cur, day) : cur.start;
+  } else {
+    const b = { id: uid(), name, categoryId, amount, day };
     S.recurring.push(b);
     const cur = periodRange(0);
     if (!S.recurringLast) S.recurringLast = cur.start;
@@ -1115,25 +1162,6 @@ function shake(el) {
   el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
   setTimeout(() => el.classList.remove('shake'), 500);
 }
-// Сумите „изброяват“ до новата стойност. Помни последната показана стойност по ключ (data-key).
-const lastVals = {};
-function countUp(root = document) {
-  for (const el of root.querySelectorAll('[data-count]')) {
-    const to = Number(el.dataset.count), key = el.dataset.key, from = lastVals[key];
-    lastVals[key] = to;
-    if (!animOn() || from === to || (from === undefined && Math.abs(to) < 0.01)) continue;
-    const start = from ?? 0, t0 = performance.now(), dur = 850, sign = el.dataset.sign === '1';
-    if (from !== undefined) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
-    const step = (now) => {
-      if (!el.isConnected) return;
-      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-      el.textContent = money(k < 1 ? start + (to - start) * e : to, sign);
-      if (k < 1) requestAnimationFrame(step);
-    };
-    el.textContent = money(start, sign); requestAnimationFrame(step);
-  }
-}
-const cnt = (v, key, sign = false) => `data-count="${v}" data-key="${key}"${sign ? ' data-sign="1"' : ''}`;
 function confetti() {
   if (!animOn()) return;
   const cv = document.createElement('canvas'); cv.className = 'confetti';
@@ -1187,7 +1215,7 @@ function barClass(p) { return p > 1 ? 'over' : p >= 0.75 ? 'warn' : ''; }
 // ---------- Записи (общ списък) ----------
 function records(r) {
   const out = [];
-  for (const t of S.transactions) if (!r || inR(t.date, r)) out.push({ kind: 'tx', ...t });
+  for (const t of r ? txIn(r) : S.transactions) if (!r || inR(t.date, r)) out.push({ kind: 'tx', ...t });
   for (const o of S.fundOps) if (o.type !== 'value' && o.type !== 'opening' && (!r || inR(o.date, r))) out.push({ kind: 'fund', ...o });
   return out.sort(byDateDesc);
 }
@@ -1292,21 +1320,23 @@ function viewHome() {
         ${spentP !== null ? `<div class="ring" style="--p:${Math.min(100, spentP)}%"><i>${spentP}%</i></div>` : ''}
         <div class="grow">${s.free > 0 ? `<div>Можеш да харчиш по <b class="num">${money(s.free / left)}</b> на ден</div>` : `<div>Харчено е <b class="num">${money(-s.free)}</b> над приходите</div>`}
           <div class="small sub">Остават ${left} ${left === 1 ? 'ден' : 'дни'} до края на периода${spentP !== null ? ` · похарчени ${spentP}% от приходите` : ''}</div></div></div>` : '';
-    return `<div class="home2"><div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
+    return `<div class="home2"><div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="icon-btn" data-action="go-search" aria-label="Търси в записите" title="Търси в записите">🔍</button><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
       ${periodBar(r)}
       ${reviewHomeCard()}
       ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
       <div class="card hero">
         <div class="row between"><span class="small sub">Свободен остатък</span><span class="row small sub" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
-        <div class="big num" ${cnt(s.free, 'free')}>${money(s.free)}</div>
+        <div class="big num">${money(s.free)}</div>
         <div class="kpis">
-          <div class="kpi"><div class="k">Приходи</div><div class="v num" ${cnt(s.income, 'inc')}>${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
-          <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num" ${cnt(shownExp, 'exp')}>${money(shownExp)}</div>${upLine(upExp, shownExp)}
+          <div class="kpi"><div class="k">Приходи</div><div class="v num">${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
+          <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num">${money(shownExp)}</div>${upLine(upExp, shownExp)}
             ${delta !== null ? `<div class="delta">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
-          <div class="kpi"><div class="k">Спестени</div><div class="v num" ${cnt(s.savings, 'sav')}>${money(s.savings)}</div>${s.income > 0 ? `<div class="delta">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}</div>
+          <div class="kpi"><div class="k">Спестени</div><div class="v num">${money(s.savings)}</div>${s.income > 0 ? `<div class="delta">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}${s.withdrawals > 0 ? `<div class="delta">↩ ${money(s.withdrawals)} изтеглени от фондове</div>` : ''}</div>
         </div>
         ${perDay}
       </div>
+      ${billsCard()}
+      ${forecastCard(r, s)}
       ${quickChips()}
       ${balancesCard(r, s)}
       <div class="grid-2">
@@ -1320,22 +1350,24 @@ function viewHome() {
       </div></div>`;
   }
 
-  return `<div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
+  return `<div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="icon-btn" data-action="go-search" aria-label="Търси в записите" title="Търси в записите">🔍</button><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
     ${periodBar(r)}
     ${reviewHomeCard()}
     ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
     <div class="card">
       <div class="row between"><span class="muted small">Свободен остатък</span><span class="row small muted" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
-      <div class="big num ${s.free < 0 ? 'neg' : ''}" ${cnt(s.free, 'free')}>${money(s.free)}</div>
+      <div class="big num ${s.free < 0 ? 'neg' : ''}">${money(s.free)}</div>
       <div class="kpis">
-        <div class="kpi"><div class="k">Приходи</div><div class="v num pos" ${cnt(s.income, 'inc')}>${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
-        <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num neg" ${cnt(shownExp, 'exp')}>${money(shownExp)}</div>
+        <div class="kpi"><div class="k">Приходи</div><div class="v num pos">${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
+        <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num neg">${money(shownExp)}</div>
           ${upLine(upExp, shownExp)}
           ${delta !== null ? `<div class="delta ${delta > 0 ? 'neg' : 'pos'}">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
-        <div class="kpi"><div class="k">Спестени</div><div class="v num sav" ${cnt(s.savings, 'sav')}>${money(s.savings)}</div>
-          ${s.income > 0 ? `<div class="delta muted">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}</div>
+        <div class="kpi"><div class="k">Спестени</div><div class="v num sav">${money(s.savings)}</div>
+          ${s.income > 0 ? `<div class="delta muted">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}${s.withdrawals > 0 ? `<div class="delta muted">↩ ${money(s.withdrawals)} изтеглени от фондове</div>` : ''}</div>
       </div>
     </div>
+    ${billsCard()}
+    ${forecastCard(r, s)}
     ${balancesCard(r, s)}
     <div class="grid-2">
       <div class="card"><h2>Лимити</h2>${limitsHtml}</div>
@@ -1352,7 +1384,7 @@ function viewHome() {
 function quickChips() {
   const from = addDays(today(), -90), m = new Map();
   for (const t of S.transactions) {
-    if (t.type !== 'expense' || t.date < from || t.date > today() || (t.splits && t.splits.length > 1)) continue;
+    if (t.type !== 'expense' || t.recurringId || t.fromOp || t.date < from || t.date > today() || (t.splits && t.splits.length > 1)) continue;
     const c = cat(t.categoryId); if (!c || c.archived) continue;
     const merchant = (t.merchant || '').trim(), key = merchant ? merchant.toLowerCase() : '#' + c.id;
     const x = m.get(key) || { n: 0, merchant, c }; x.n++; m.set(key, x);
@@ -1360,6 +1392,59 @@ function quickChips() {
   const top = [...m.values()].sort((a, b) => b.n - a.n).slice(0, 7);
   return `<div class="card"><h2>Бърз разход</h2><div class="chips quick">${top.map((x) => `<button type="button" class="chip" data-action="quick-add" data-cat="${x.c.id}" data-m="${esc(x.merchant)}">${ico(x.c.icon, x.c.color)} ${esc(x.merchant || x.c.name)}</button>`).join('')}<button type="button" class="chip add" data-action="new-entry">＋ Друг</button></div>
     ${top.length ? '' : '<p class="hint">Тук ще се появят най-честите ти разходи, за да ги въвеждаш с едно докосване.</p>'}</div>`;
+}
+
+// Прогноза до края на текущия период: ежедневните разходи досега (без повтарящите се сметки и разходите от фондове),
+// разтеглени до края на месеца, плюс вече въведените предстоящи записи, сметките без сума (по миналия месец) и очакваните приходи.
+function forecast(r, s) {
+  if (r.offset !== 0 || (!s.income && !s.expense)) return null;
+  const T = today(), start = parseD(r.start);
+  const total = Math.round((parseD(r.end) - start) / 86400000), elapsed = Math.round((parseD(T) - start) / 86400000) + 1, left = total - elapsed;
+  if (elapsed < 3 || left <= 0) return null;
+  const txs = txIn(r).filter((t) => inR(t.date, r));
+  let daily = 0, upcoming = 0, unpaid = 0;
+  const prevR = periodRange(-1), prev = txIn(prevR).filter((t) => t.recurringId && inR(t.date, prevR));
+  for (const t of txs) {
+    if (t.type !== 'expense') continue;
+    if (t.date > T) upcoming += t.amount;
+    else if (!t.recurringId && !t.fromOp) daily += t.amount;
+    if (t.recurringId && !t.amount) unpaid += prev.find((x) => x.recurringId === t.recurringId)?.amount || 0;
+  }
+  const pace = daily / elapsed;
+  const got = (c) => (c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0;
+  const expInc = orderedCats('income').filter((c) => c.expected > 0).reduce((a, c) => a + Math.max(0, c.expected - got(c)), 0);
+  const free = round2(s.income + expInc - (s.expense + pace * left + unpaid) - s.savings);
+  return { free, pace, left, upcoming: round2(upcoming), unpaid: round2(unpaid), expInc: round2(expInc) };
+}
+function forecastCard(r, s) {
+  const f = forecast(r, s);
+  if (!f) return '';
+  const bits = [`ежедневни разходи по ${money(f.pace)} на ден още ${f.left} ${f.left === 1 ? 'ден' : 'дни'}`];
+  if (f.upcoming) bits.push(`въведени предстоящи ${money(f.upcoming)}`);
+  if (f.unpaid) bits.push(`сметки без сума ~${money(f.unpaid)} (колкото миналия месец)`);
+  if (f.expInc) bits.push(`очакван приход ${money(f.expInc)}`);
+  return `<div class="card forecast"><div class="row between" style="gap:10px"><div><h2 style="margin:0">📈 Прогноза до края на месеца</h2>
+      <div class="small muted" style="margin-top:2px">${f.free >= 0 ? 'При това темпо ще ти останат около' : 'При това темпо ще надхвърлиш приходите с около'}</div></div>
+      <div class="fc-v num ${f.free >= 0 ? 'pos' : 'neg'}">${money(Math.abs(f.free))}</div></div>
+    <p class="hint" style="margin-bottom:0">Сметнато с ${bits.join(', ')}.</p></div>`;
+}
+// Напомняне: повтарящите се сметки от текущия месец, които са без сума (неплатени) или наближават (до 5 дни).
+function upcomingBills() {
+  const r = periodRange(0), T = today(), lim = addDays(T, 5);
+  return txIn(r).filter((t) => t.recurringId && t.type === 'expense' && inR(t.date, r) && (t.amount ? t.date >= T && t.date <= lim : t.date <= lim)).sort(byDateAsc);
+}
+function billsCard() {
+  if (UI.offset !== 0) return '';
+  const list = upcomingBills();
+  if (!list.length) return '';
+  const T = today(), days = (n) => `${n} ${n === 1 ? 'ден' : 'дни'}`;
+  return `<div class="card bills"><div class="row between"><h2 style="margin:0">🔔 Плащания</h2><a href="#/settings/recurring" class="small">Сметки ›</a></div>
+    <ul class="list">${list.slice(0, 6).map((t) => {
+      const c = cat(t.categoryId) || { icon: '❔', color: '#475569' }, b = (S.recurring || []).find((x) => x.id === t.recurringId);
+      const dd = Math.round((parseD(t.date) - parseD(T)) / 86400000);
+      const when = !t.amount && !b?.day ? '<span class="tag soon">чака сума</span>' : dd < 0 ? `<span class="tag late">просрочено ${days(-dd)}</span>` : dd === 0 ? '<span class="tag late">днес</span>' : `<span class="tag soon">след ${days(dd)} · ${dmy(t.date).slice(0, 5)}</span>`;
+      return `<li class="item" data-action="edit-entry" data-id="${t.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(t.merchant || catName(t.categoryId))}</div><div class="s">${when}${t.amount ? '' : ' въведи сумата, когато платиш'}</div></div>${t.amount ? `<span class="num">${money(t.amount)}</span>` : '<span class="nosum">без сума</span>'}</li>`;
+    }).join('')}</ul>${list.length > 6 ? `<p class="hint" style="margin-bottom:0">…и още ${list.length - 6} в Записи.</p>` : ''}</div>`;
 }
 
 // На телефона (където няма място в долното меню) — бърз достъп до Инвестиции и Личен баланс.
@@ -1373,6 +1458,7 @@ function wealthCard() {
 // Обхват на търсенето в Записи: текущият период, всички записи или избран интервал от дати.
 function entriesRange() {
   if (UI.scope === 'all') return { start: '0000-01-01', end: '9999-12-31', label: 'Всички записи' };
+  if (UI.scope === 'year') { const y = new Date().getFullYear(); return { start: `${y}-01-01`, end: `${y + 1}-01-01`, label: `${y} година` }; }
   if (UI.scope === 'range') return { start: UI.from || '0000-01-01', end: UI.to ? addDays(UI.to, 1) : '9999-12-31', label: `${UI.from ? dmy(UI.from) : 'началото'} – ${UI.to ? dmy(UI.to) : 'днес'}` };
   return periodRange(UI.offset);
 }
@@ -1405,7 +1491,9 @@ function entriesTotals(list) {
     if (x.kind === 'fund') sav += x.type === 'deposit' ? x.amount : -x.amount;
     else if (x.type === 'income') inc += x.amount; else exp += x.amount;
   }
-  return `<div class="row wrap small muted" style="gap:14px;margin-top:10px"><span>${list.length} записа</span><span class="pos">+${money(inc)}</span><span class="neg">−${money(exp)}</span>${sav ? `<span class="sav">спест. ${money(sav)}</span>` : ''}</div>`;
+  let more = '';
+  if (UI.search.trim() && UI.scope !== 'all') { const sc = UI.scope; UI.scope = 'all'; const n = filteredRecords().length; UI.scope = sc; if (n > list.length) more = `<div class="small muted" style="margin-top:6px">Още ${n - list.length} извън избрания период. <button type="button" class="link-btn small" data-action="ent-scope" data-v="all">Търси във всички записи</button></div>`; }
+  return `<div class="row wrap small muted" style="gap:14px;margin-top:10px"><span>${list.length} записа</span><span class="pos">+${money(inc)}</span><span class="neg">−${money(exp)}</span>${sav ? `<span class="sav">спест. ${money(sav)}</span>` : ''}</div>` + more;
 }
 function catChips(r) {
   const s = summary(r);
@@ -1477,7 +1565,7 @@ function viewEntries() {
       <div class="row" style="gap:6px"><input class="input grow" id="search" type="search" placeholder="Търси по търговец, бележка, сума…" value="${esc(UI.search)}" autocomplete="off">
         <button class="btn sm ${n ? 'primary' : ''}" data-action="ent-filters" style="flex:none">Филтри${n ? ` (${n})` : ''}</button></div>
       ${UI.showF ? `<div class="filters">
-        <div class="field" style="margin-top:10px"><span>Търси в</span>${seg('ent-scope', UI.scope, [['period', 'Избрания месец'], ['all', 'Всички записи'], ['range', 'От – до']])}</div>
+        <div class="field" style="margin-top:10px"><span>Търси в</span>${seg('ent-scope', UI.scope, [['period', 'Избрания месец'], ['year', 'Тази година'], ['all', 'Всички записи'], ['range', 'От – до']])}</div>
         ${UI.scope === 'range' ? `<div class="grid-2" style="gap:0 10px"><label class="field"><span>От дата</span><input class="input" type="date" id="ef-from" value="${esc(UI.from)}"></label><label class="field"><span>До дата</span><input class="input" type="date" id="ef-to" value="${esc(UI.to)}"></label></div>` : ''}
         <div class="grid-2" style="gap:0 10px"><label class="field"><span>Сума от</span><input class="input num" id="ef-min" inputmode="decimal" placeholder="напр. 100" value="${esc(UI.minA)}"></label><label class="field"><span>Сума до</span><input class="input num" id="ef-max" inputmode="decimal" placeholder="без горна граница" value="${esc(UI.maxA)}"></label></div>
         ${n ? `<button type="button" class="link-btn small" data-action="ent-clear" style="margin-top:8px">Изчисти филтрите</button>` : ''}</div>` : ''}
@@ -1495,7 +1583,7 @@ function viewTable() {
   const back = UI.tableBack || '#/';
   // Колони: всяка основна категория (за записите директно в нея) и всяка подкатегория отделно
   const cells = {}; // categoryId -> [{tx, amount, split}]
-  for (const t of S.transactions) {
+  for (const t of txIn(r)) {
     if (t.type !== 'expense' || !inR(t.date, r)) continue;
     const ps = parts(t);
     for (const p of ps) (cells[p.categoryId] = cells[p.categoryId] || []).push({ t, amount: p.amount, split: ps.length > 1 });
@@ -1529,7 +1617,7 @@ function viewTable() {
   const foot = shown.map(({ c }) => `<td class="num">${colTotal(c.id) ? money(colTotal(c.id)) : '—'}</td>`).join('');
 
   // Странични блокове
-  const inc = S.transactions.filter((t) => t.type === 'income' && inR(t.date, r)).sort(byDateAsc);
+  const inc = txIn(r).filter((t) => t.type === 'income' && inR(t.date, r)).sort(byDateAsc);
   const ops = S.fundOps.filter((o) => (o.type === 'deposit' || o.type === 'withdraw') && inR(o.date, r)).sort(byDateAsc);
   const b = balancesFor(r);
   const bt = balTotal(b);
@@ -1737,9 +1825,9 @@ function viewReports() {
       </div>
       <div class="card">
         <div class="kpis" style="margin-top:0">
-          <div class="kpi"><div class="k">Приходи</div><div class="v num pos" ${cnt(s.income, 'inc')}>${money(s.income)}</div></div>
+          <div class="kpi"><div class="k">Приходи</div><div class="v num pos">${money(s.income)}</div></div>
           <div class="kpi"><div class="k">Разходи</div><div class="v num neg">${money(s.expense)}</div></div>
-          <div class="kpi"><div class="k">Спестени</div><div class="v num sav" ${cnt(s.savings, 'sav')}>${money(s.savings)}</div><div class="delta muted">${s.income > 0 ? Math.round((s.savings / s.income) * 100) + '% от приходите' : '—'}</div></div>
+          <div class="kpi"><div class="k">Спестени</div><div class="v num sav">${money(s.savings)}</div><div class="delta muted">${s.income > 0 ? Math.round((s.savings / s.income) * 100) + '% от приходите' : '—'}</div></div>
         </div>
       </div>
       <div class="card">
@@ -2015,7 +2103,9 @@ function viewSettings() {
     </div>
     <div class="card"><h2>Синхронизация (телефон ↔ компютър)</h2>
       ${!Lock.key ? `<p class="small muted" style="margin-top:0">Първо включи <b>вход с парола</b> по-горе — данните се качват в GitHub криптирани с нея.</p>`
-      : Sync.on ? `<p class="small muted" style="margin-top:0">✅ Свързано с GitHub. ${Sync.lastOk ? `Последна синхронизация: ${new Date(Sync.lastOk).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' })}.` : ''}${Sync.dirty ? ' Има промени за качване…' : ''}</p>
+      : Sync.on ? `<p class="small muted" style="margin-top:0">✅ Свързано с GitHub.${Sync.dirty ? ' Има промени за качване…' : ''}</p>
+          <div class="sync-last ${Sync.lastOk && Date.now() - Sync.lastOk < 86400000 ? '' : 'old'}"><span>Последна синхронизация</span><b>${Sync.lastText()}</b></div>
+          <p class="hint">Синхронизира се само: при всяка промяна, при отваряне на приложението и задължително поне веднъж на ден.</p>
           ${Sync.status ? `<div class="warnbox" style="margin-top:6px">⚠️ ${esc(Sync.status)}</div>` : ''}
           <div class="row wrap" style="gap:8px;margin-top:12px">
             <button class="btn primary" data-action="sync-now">🔄 Синхронизирай сега</button>
@@ -2030,12 +2120,13 @@ function viewSettings() {
         <button class="btn primary" data-action="backup">Запази резервно копие</button>
         <button class="btn" data-action="restore">Възстанови от копие</button>
         <button class="btn" data-action="export-csv">Експорт в CSV (Excel)</button>
+        <button class="btn" data-action="data-check">🩺 Провери данните</button>
       </div>
       <input type="file" id="restore-file" accept=".json,application/json" hidden>
-      <p class="hint">Пази резервните копия в Files / iCloud Drive или на компютъра. Със същия файл можеш да пренесеш данните на друго устройство.${Lock.key ? ' Резервното копие не е защитено с паролата — пази го на сигурно място.' : ''}</p>
+      <p class="hint">🔒 Резервните копия са криптирани ${Lock.key ? 'с потребителя и паролата за вход' : 'с парола, която задаваш при запазване'} — без нея файлът не може да бъде отворен. Пази ги в Files / iCloud Drive или на компютъра; със същия файл пренасяш данните на друго устройство. CSV файлът не е криптиран.</p>
       <button class="btn danger" data-action="wipe" style="margin-top:8px;padding-left:0">Изтрий всички данни</button>
     </div>
-    <p class="hint" style="text-align:center">Семеен бюджет · версия 1.1</p>`;
+    <p class="hint" style="text-align:center">Семеен бюджет · версия 1.2</p>`;
 }
 
 function viewCategories() {
@@ -2802,6 +2893,7 @@ function importHistory(j) {
 
 // ---------- Рутер ----------
 function route() {
+  dropMemo();
   const h = location.hash || '#/';
   const [path, qs] = h.slice(1).split('?');
   const q = new URLSearchParams(qs || '');
@@ -2837,6 +2929,7 @@ function render() {
   lastPath = p;
 }
 function refreshEntriesList() {
+  dropMemo();
   const list = filteredRecords();
   $('#entries-list').innerHTML = entriesBody(list);
   $('#entries-totals').innerHTML = entriesTotals(list);
@@ -3298,6 +3391,90 @@ function saveTpl() {
   save(); closeSheet(); render(); toast('Шаблонът е запазен ✓');
 }
 
+// ---------- Проверка на данните ----------
+// Търси несъответствия (изгубени връзки, липсващи категории/фондове, грешни суми и дати). Всяка находка носи поправка.
+function scanData() {
+  const out = [], add = (group, text, fix) => out.push({ group, text, fix });
+  const okDate = (d) => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(parseD(d));
+  const okAmt = (a) => typeof a === 'number' && isFinite(a) && a >= 0;
+  const catIds = new Set(S.categories.map((c) => c.id)), fundIds = new Set(S.funds.map((f) => f.id));
+  const txById = new Map(), opById = new Map();
+  const other = (type) => () => {
+    let c = S.categories.find((x) => x.type === type && !x.parentId && !x.archived && x.name === 'Други');
+    if (!c) { c = { id: uid(), type, name: 'Други', icon: type === 'income' ? '💰' : '📦', color: '#475569', limit: null, expected: null, archived: false, parentId: null }; S.categories.push(c); }
+    return c.id;
+  };
+  let lostFund = null;
+  const lostFundId = () => { if (!lostFund) { lostFund = { id: uid(), name: 'Възстановени движения', kind: 'investment', icon: '🗂️', color: '#475569', target: null, targetMonths: null, archived: false }; S.funds.push(lostFund); } return lostFund.id; };
+  const txLabel = (t) => `${okDate(t.date) ? dmy(t.date) : '?'} · ${esc(t.merchant || t.note || (catIds.has(t.categoryId) ? catName(t.categoryId) : 'запис'))} · ${okAmt(t.amount) ? money(t.amount) : '?'}`;
+  const opLabel = (o) => `${okDate(o.date) ? dmy(o.date) : '?'} · ${o.type === 'deposit' ? 'вноска' : o.type === 'withdraw' ? 'теглене' : 'движение'} ${okAmt(o.amount) ? money(o.amount) : '?'}`;
+
+  for (const t of S.transactions) {
+    if (txById.has(t.id)) {
+      const first = txById.get(t.id), same = JSON.stringify({ ...first, ts: 0 }) === JSON.stringify({ ...t, ts: 0 });
+      add('Записи', `${same ? 'Двоен (еднакъв) запис' : 'Два записа с еднакъв номер'}: ${txLabel(t)}`, same ? () => { S.transactions = S.transactions.filter((x) => x !== t); } : () => { t.id = uid(); delete t.fromOp; });
+      continue;
+    }
+    txById.set(t.id, t);
+    if (!okDate(t.date)) add('Записи', `Невалидна дата: ${txLabel(t)}`, () => { t.date = ymd(new Date(t.ts || Date.now())); });
+    if (!okAmt(t.amount)) add('Записи', `Невалидна сума: ${txLabel(t)}`, () => { t.amount = Math.abs(Number(t.amount)) || 0; });
+    if (t.type !== 'income' && t.type !== 'expense') add('Записи', `Непознат вид (нито приход, нито разход): ${txLabel(t)}`, () => { t.type = 'expense'; });
+    const ty = t.type === 'income' ? 'income' : 'expense';
+    if (t.splits && t.splits.length) {
+      if (t.splits.some((p) => !catIds.has(p.categoryId))) add('Записи', `Разделен запис с изтрита категория: ${txLabel(t)}`, () => { const id = other(ty)(); t.splits.forEach((p) => { if (!cat(p.categoryId)) p.categoryId = id; }); });
+      const sum = round2(t.splits.reduce((a, p) => a + (Number(p.amount) || 0), 0));
+      if (okAmt(t.amount) && Math.abs(sum - t.amount) > 0.01) add('Записи', `Частите на разделен запис (${money(sum)}) не дават общата сума: ${txLabel(t)}`, () => { t.amount = sum; });
+    } else if (!catIds.has(t.categoryId)) add('Записи', `Запис с изтрита категория: ${txLabel(t)} → ще отиде в „Други“`, () => { t.categoryId = other(ty)(); });
+  }
+  for (const o of S.fundOps) {
+    if (opById.has(o.id)) { add('Фондове', `Две движения с еднакъв номер: ${opLabel(o)}`, () => { o.id = uid(); delete o.txId; }); continue; }
+    opById.set(o.id, o);
+    if (!fundIds.has(o.fundId)) add('Фондове', `Движение към изтрит фонд: ${opLabel(o)} → ще отиде във „Възстановени движения“`, () => { o.fundId = lostFundId(); });
+    if (!okDate(o.date)) add('Фондове', `Невалидна дата: ${opLabel(o)}`, () => { o.date = ymd(new Date(o.ts || Date.now())); });
+    if (!okAmt(o.amount)) add('Фондове', `Невалидна сума: ${opLabel(o)}`, () => { o.amount = Math.abs(Number(o.amount)) || 0; });
+  }
+  // Връзки теглене ↔ разход (теглене от авариен фонд / касичка за избрана категория)
+  for (const o of S.fundOps) {
+    if (!o.txId) continue;
+    const t = txById.get(o.txId);
+    if (!t) { add('Връзки', `Теглене, чийто свързан разход липсва: ${opLabel(o)}`, () => { delete o.txId; }); continue; }
+    if (t.fromOp !== o.id) add('Връзки', `Разходът не сочи обратно към тегленето: ${txLabel(t)}`, () => { t.fromOp = o.id; });
+    if (okAmt(t.amount) && okAmt(o.amount) && Math.abs(t.amount - o.amount) > 0.005) add('Връзки', `Тегленето (${money(o.amount)}) и разходът (${money(t.amount)}) са с различни суми`, () => { t.amount = o.amount; });
+  }
+  for (const t of S.transactions) if (t.fromOp && !opById.has(t.fromOp)) add('Връзки', `Разход, свързан с изтрито теглене: ${txLabel(t)}`, () => { delete t.fromOp; });
+  // Категории, фондове и настройки
+  for (const c of S.categories) {
+    if (c.parentId && !catIds.has(c.parentId)) add('Категории', `Подкатегория „${esc(c.name)}“ без основна категория → става основна`, () => { c.parentId = null; });
+    if (c.fundId && !fundIds.has(c.fundId)) add('Категории', `Категория „${esc(c.name)}“ е свързана с изтрит фонд`, () => { delete c.fundId; });
+  }
+  for (const f of S.funds) if (f.parentId && !fundIds.has(f.parentId)) add('Фондове', `Подфонд „${esc(f.name)}“ без основен фонд → става основен`, () => { f.parentId = null; });
+  for (const b of S.recurring || []) if (!catIds.has(b.categoryId)) add('Повтарящи се сметки', `„${esc(b.name)}“ е с изтрита категория → „Други“`, () => { b.categoryId = other('expense')(); });
+  for (const tp of S.templates || []) if (!catIds.has(tp.categoryId)) add('Шаблони', `„${esc(tp.name)}“ е с изтрита категория → „Други“`, () => { tp.categoryId = other(tp.type === 'income' ? 'income' : 'expense')(); });
+  for (const [m, id] of Object.entries(S.rules || {})) if (!catIds.has(id)) add('Търговци', `Правилото за „${esc(m)}“ сочи изтрита категория → премахва се`, () => { delete S.rules[m]; });
+  const accIds = new Set((S.accounts || []).map((a) => a.id));
+  for (const [k, vals] of Object.entries(S.balances || {})) for (const id of Object.keys(vals || {})) if (!accIds.has(id)) add('Наличности', `Наличност за изтрита сметка (${dmy(k)}) → премахва се`, () => { delete S.balances[k][id]; });
+  return out;
+}
+function openDataCheck() {
+  const list = scanData();
+  F = { form: 'datacheck', n: list.length };
+  const groups = {};
+  for (const x of list) (groups[x.group] = groups[x.group] || []).push(x);
+  openSheet(`${sheetHead('Проверка на данните')}
+    ${list.length ? `<p class="small" style="margin-top:0">Намерени <b>${list.length}</b> ${list.length === 1 ? 'несъответствие' : 'несъответствия'}. Поправката може да се отмени веднага след това.</p>
+      ${Object.entries(groups).map(([g, xs]) => `<div class="small muted" style="margin:12px 0 4px;font-weight:600">${esc(g)} (${xs.length})</div><ul class="check-list">${xs.slice(0, 30).map((x) => `<li>${x.text}</li>`).join('')}${xs.length > 30 ? `<li class="muted">…и още ${xs.length - 30}</li>` : ''}</ul>`).join('')}
+      <div class="sheet-actions"><button class="btn" data-action="close-sheet">Затвори</button><button class="btn primary" data-action="data-fix">Поправи всичко</button></div>`
+    : `<div class="empty"><span class="e">✅</span>Всичко е наред.<br><span class="small muted">Проверени ${S.transactions.length} записа, ${S.fundOps.length} движения по фондове, ${S.categories.length} категории.</span></div>`}`);
+}
+function fixData() {
+  const snap = JSON.stringify(S);
+  const list = scanData();
+  for (const x of list) { try { x.fix(); } catch (e) { console.warn('Поправка', e); } }
+  save(); closeSheet(); render();
+  const left = scanData().length;
+  toast(`Поправени ${list.length - left} несъответствия${left ? `, остават ${left}` : ' ✓'}`, () => { S = normalizeData(JSON.parse(snap)); save(); render(); toast('Поправката е отменена'); });
+}
+
 // ---------- Резервни копия ----------
 async function shareOrDownload(blob, filename) {
   const file = new File([blob], filename, { type: blob.type });
@@ -3312,16 +3489,80 @@ async function shareOrDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   return true;
 }
+// Резервните копия са криптирани (AES-GCM). При вход с парола — със същите потребител и парола;
+// без вход — с отделна парола за копието, която се въвежда при запазване.
+async function encryptBackup(key, salt, iter, withUser) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const payload = JSON.stringify({ app: 'family-budget', exportedAt: new Date().toISOString(), data: S });
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(payload));
+  return { app: 'family-budget', enc: 1, backup: 1, user: withUser ? 1 : 0, exportedAt: new Date().toISOString(), kdf: { salt: Lock.b64(salt), iter }, iv: Lock.b64(iv), ct: Lock.b64(ct) };
+}
+async function writeBackup(rec) {
+  const ok = await shareOrDownload(new Blob([JSON.stringify(rec)], { type: 'application/json' }), `budjet-${today()}.json`);
+  if (ok) { S.settings.lastBackup = Date.now(); save(); render(); toast('Криптираното резервно копие е готово 🔒'); }
+}
 async function backup() {
-  const blob = new Blob([JSON.stringify({ app: 'family-budget', exportedAt: new Date().toISOString(), data: S }, null, 1)], { type: 'application/json' });
-  const ok = await shareOrDownload(blob, `budjet-${today()}.json`);
-  if (ok) { S.settings.lastBackup = Date.now(); save(); render(); toast('Резервното копие е готово ✓'); }
+  if (!window.crypto?.subtle) { toast('Криптирането не е достъпно — отвори приложението през https адреса му'); return; }
+  if (Lock.key) { await writeBackup(await encryptBackup(Lock.key, Lock.salt, Lock.iter, true)); return; }
+  F = { form: 'bkpass' };
+  openSheet(`${sheetHead('Парола за резервното копие')}
+    <p class="small muted" style="margin-top:0">Копието се криптира. Без тази парола файлът не може да бъде отворен — от никого.</p>
+    <label class="field"><span>Парола (поне 6 знака)</span><input class="input" id="bk-p1" type="password" autocomplete="new-password"></label>
+    <label class="field"><span>Повтори паролата</span><input class="input" id="bk-p2" type="password" autocomplete="new-password"></label>
+    <div class="warnbox">Запомни паролата! Ако я забравиш, копието не може да бъде възстановено.</div>
+    <p class="lock-err" id="bk-err"></p>
+    <button class="btn primary block" data-action="bk-save" style="margin-top:8px">🔒 Запази копието</button>`);
+  setTimeout(() => $('#bk-p1')?.focus(), 50);
+}
+async function saveBackupPass() {
+  const p1 = $('#bk-p1').value, p2 = $('#bk-p2').value, err = (t) => { $('#bk-err').textContent = t; };
+  if (p1.length < 6) return err('Паролата трябва да е поне 6 знака.');
+  if (p1 !== p2) return err('Двете пароли не съвпадат.');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await Lock.derive('', p1, salt, Lock.iter);
+  const rec = await encryptBackup(key, salt, Lock.iter, false);
+  closeSheet();
+  await writeBackup(rec);
+}
+// Отключване на криптирано копие: първо с текущия вход (ако е същият), иначе пита за паролата.
+async function openEncryptedBackup(j) {
+  if (Lock.key) { try { return await Lock.decrypt(j, Lock.key); } catch { /* друга парола */ } }
+  F = { form: 'bkopen', rec: j };
+  openSheet(`${sheetHead('Криптирано резервно копие')}
+    <p class="small muted" style="margin-top:0">${j.user ? 'Копието е защитено с потребителя и паролата за вход, с които е направено.' : 'Въведи паролата, с която е запазено копието.'}</p>
+    ${j.user ? `<label class="field"><span>Потребител</span><input class="input" id="bo-user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>` : ''}
+    <label class="field"><span>Парола</span><input class="input" id="bo-pass" type="password" autocomplete="current-password"></label>
+    <p class="lock-err" id="bo-err"></p>
+    <button class="btn primary block" data-action="bk-open" style="margin-top:8px">Отключи</button>`);
+  setTimeout(() => $(j.user ? '#bo-user' : '#bo-pass')?.focus(), 50);
+  return null;
+}
+async function unlockBackup() {
+  const j = F?.rec; if (!j) return;
+  const btn = $('[data-action="bk-open"]'); btn.disabled = true; btn.textContent = 'Проверка…';
+  const r = await Lock.check(j, j.user ? $('#bo-user').value : '', $('#bo-pass').value);
+  if (!r) { btn.disabled = false; btn.textContent = 'Отключи'; $('#bo-err').textContent = 'Грешна парола.'; $('#bo-pass').value = ''; return; }
+  closeSheet();
+  restoreJson(r.data);
 }
 function restoreFile(file) {
   const rd = new FileReader();
-  rd.onload = () => {
+  rd.onload = async () => {
+    let j;
+    try { j = JSON.parse(rd.result); } catch { alert('Неуспешно възстановяване: файлът не е валиден JSON'); return; }
+    if (j && j.enc && j.ct) {
+      if (!window.crypto?.subtle) { alert('Криптирането не е достъпно — отвори приложението през https адреса му.'); return; }
+      const d = await openEncryptedBackup(j);
+      if (d) restoreJson(d);
+      return;
+    }
+    restoreJson(j);
+  };
+  rd.readAsText(file);
+}
+function restoreJson(j) {
+  {
     try {
-      const j = JSON.parse(rd.result);
       if (j.app === 'family-budget-investments') { importInvestments(j); return; }
       if (j.app === 'family-budget-loans') { importLoans(j); return; }
       if (j.app === 'family-budget-history') { importHistory(j); return; }
@@ -3332,8 +3573,7 @@ function restoreFile(file) {
       S = { ...base, ...d, settings: { ...base.settings, ...d.settings }, funds: d.funds || [], fundOps: d.fundOps || [], templates: d.templates || [], rules: d.rules || {} };
       initRecurring(); migrateKasichka(); initNetWorth(); save(); ensureRecurring(); applyTheme(); render(); toast('Данните са възстановени ✓');
     } catch (e) { alert('Неуспешно възстановяване: ' + e.message); }
-  };
-  rd.readAsText(file);
+  }
 }
 // Добавя инвестиции от файл (не заменя нищо). Формат: { app:'family-budget-investments', assets:[{ref, kind, symbol|cgId|coinTypeId, name, currency}], trades:[{ref, type, date, qty, price, fee, note}] }
 async function importInvestments(j) {
@@ -3619,6 +3859,11 @@ document.addEventListener('click', (e) => {
       if (confirm('Да прекъсна ли синхронизацията на това устройство? Данните тук остават, а файлът в GitHub не се изтрива.')) { Sync.disconnect().then(() => { render(); toast('Синхронизацията е прекъсната'); }); }
       break;
     case 'backup': backup(); break;
+    case 'bk-save': saveBackupPass(); break;
+    case 'bk-open': unlockBackup(); break;
+    case 'data-check': openDataCheck(); break;
+    case 'data-fix': fixData(); break;
+    case 'go-search': UI.scope = 'all'; UI.showF = false; location.hash = '#/entries'; setTimeout(() => $('#search')?.focus(), 80); break;
     case 'restore': $('#restore-file').click(); break;
     case 'export-csv': exportCsv(); break;
     case 'wipe':
@@ -3783,7 +4028,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { Lock.hiddenAt = Date.now(); flushSave(); if (Sync.dirty) Sync.push(); return; }
   const min = S?.settings?.lockMin ?? 5;
   if (Lock.hiddenAt && Date.now() - Lock.hiddenAt >= min * 60000) lockNow();
-  else { Sync.pull().then(ensureRecurring); Metal.refresh(); Quotes.refresh(); }
+  else { Sync.daily().then((ran) => (ran ? null : Sync.pull())).then(ensureRecurring); Metal.refresh(); Quotes.refresh(); }
 });
 window.addEventListener('online', () => { if (Sync.dirty) Sync.push(); });
 setInterval(() => { if (document.visibilityState === 'visible') Sync.pull(); }, 120000);
@@ -3908,7 +4153,7 @@ async function saveAuth() {
   applyTheme();
   render();
   await Sync.load();
-  await Sync.pull();
+  if (!(await Sync.daily())) await Sync.pull();
   const mig1 = initRecurring(), mig2 = migrateKasichka(), mig3 = initNetWorth();
   if (mig1 || mig2 || mig3) { save(); render(); }
   ensureRecurring();

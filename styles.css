@@ -426,7 +426,6 @@ body.locked #app, body.locked #sheet-root { display: none; }
 .chips.quick { gap: 8px; }
 .chips.quick .chip { padding: 7px 12px; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); border-color: transparent; }
 .chip.add { border-style: dashed !important; border-color: var(--border) !important; background: transparent !important; color: var(--muted); }
-.home2.hide .num { filter: blur(8px); user-select: none; }
 
 /* ---------- Календар в Записи ---------- */
 .cal-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -480,7 +479,6 @@ i.soon { background: var(--warn); }
 #view.enter .bar > span { animation: barGrow .9s cubic-bezier(.2,.8,.2,1); }
 .bar > span { transition: width .6s cubic-bezier(.2,.8,.2,1), background-color .4s; }
 .item.flash { animation: rowIn .5s ease-out, rowFlash 1.2s ease-out; }
-.num.flash { animation: numFlash .9s ease-out; }
 .shake { animation: shake .42s; }
 .sheet { animation: sheetUp .3s cubic-bezier(.2,.9,.3,1); }
 .sheet-backdrop.closing { animation: fade .2s reverse forwards; pointer-events: none; }
@@ -491,7 +489,6 @@ i.soon { background: var(--warn); }
 @keyframes barGrow { from { width: 0; } }
 @keyframes rowIn { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
 @keyframes rowFlash { 0%, 40% { background: var(--accent-soft); } 100% { background: transparent; } }
-@keyframes numFlash { 0% { opacity: .55; } 100% { opacity: 1; } }
 @keyframes shake { 0%, 100% { transform: none; } 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
 @keyframes sheetUp { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes sheetDown { to { transform: translateY(100%); } }
@@ -500,3 +497,18 @@ i.soon { background: var(--warn); }
   @keyframes sheetDown { to { transform: translateY(16px); opacity: 0; } }
 }
 body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none !important; transition: none !important; }
+
+/* ---------- Синхронизация, проверка, прогноза, плащания ---------- */
+.sync-last { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+.sync-last span { color: var(--muted); }
+.sync-last.old { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
+.check-list { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.45; }
+.check-list li { margin: 3px 0; }
+.tag.late { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+.forecast .fc-v { font-size: 22px; font-weight: 700; white-space: nowrap; }.header .btn.sm { white-space: nowrap; }
+@media (max-width: 420px) {
+  .header > .row { gap: 4px !important; }
+  .header .btn.sm { padding: 6px 8px; font-size: 13px; }
+  .header .icon-btn { width: 34px; height: 34px; }
+  .header h1 { font-size: 22px; }
+}
