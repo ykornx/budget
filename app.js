@@ -1645,15 +1645,15 @@ function viewTable() {
         <p class="hint" style="margin-bottom:0">Натисни сума, за да я промениш, или ＋ под категория, за да добавиш разход в нея.</p>
       </div>
       <div class="xside">
-        <div class="card"><div class="row between"><h2 style="margin:0">Приходи</h2><button class="btn sm" data-action="table-add-income">＋</button></div>
-          <div class="xlist">${incHtml || '<p class="small muted">Няма приходи.</p>'}</div>
-          ${line('Общо', money(s.income), '', 'xtot pos')}</div>
-        <div class="card"><div class="row between"><h2 style="margin:0">Към фондове</h2><button class="btn sm" data-action="new-op" data-type="deposit">＋</button></div>
-          <div class="xlist">${fundsTable || '<p class="small muted">Няма фондове.</p>'}</div>
-          <p class="hint" style="margin-bottom:0">Добавка = вноските през месеца (вкл. разходите в „Касичка“) минус тегленията. Наличността е към края на месеца.</p></div>
         <div class="card"><div class="row between"><h2 style="margin:0">Наличност в началото</h2><button class="btn sm" data-action="edit-balances">${b ? 'Промени' : 'Въведи'}</button></div>
           <div class="xlist">${b ? accs.map((a) => line(`${esc(a.icon)} ${esc(a.name)}`, b[a.id] != null ? money(b[a.id]) : '—')).join('') : '<p class="small muted">Не са въведени.</p>'}</div>
           ${b ? line('Общо', money(bt), '', 'xtot') : ''}</div>
+        <div class="card"><div class="row between"><h2 style="margin:0">Към фондове</h2><button class="btn sm" data-action="new-op" data-type="deposit">＋</button></div>
+          <div class="xlist">${fundsTable || '<p class="small muted">Няма фондове.</p>'}</div>
+          <p class="hint" style="margin-bottom:0">Добавка = вноските през месеца (вкл. разходите в „Касичка“) минус тегленията. Наличността е към края на месеца.</p></div>
+        <div class="card"><div class="row between"><h2 style="margin:0">Приходи</h2><button class="btn sm" data-action="table-add-income">＋</button></div>
+          <div class="xlist">${incHtml || '<p class="small muted">Няма приходи.</p>'}</div>
+          ${line('Общо', money(s.income), '', 'xtot pos')}</div>
         <div class="card"><h2>Обобщение</h2>
           ${line('Приходи', money(s.income), '', 'pos')}
           ${line('Разходи', '−' + money(s.expense), '', 'neg')}
