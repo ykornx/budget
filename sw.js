@@ -1,5 +1,5 @@
 // Офлайн кеш на приложението. При промяна на файловете — увеличете версията.
-const CACHE = 'budget-v32';
+const CACHE = 'budget-v33';
 const FILES = [
   './',
   './index.html',

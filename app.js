@@ -1285,7 +1285,6 @@ function viewHome() {
   const recent = records(r).slice(0, 8);
 
   if (S.settings.homeStyle === 'new') {
-    const hide = !!S.settings.hideAmt;
     // По колко на ден: само за текущия период — свободният остатък, разделен на оставащите дни (вкл. днес)
     const left = r.offset === 0 ? Math.round((parseD(r.end) - parseD(today())) / 86400000) : 0;
     const spentP = s.income > 0 ? Math.min(999, Math.round((shownExp / s.income) * 100)) : null;
@@ -1293,7 +1292,7 @@ function viewHome() {
         ${spentP !== null ? `<div class="ring" style="--p:${Math.min(100, spentP)}%"><i>${spentP}%</i></div>` : ''}
         <div class="grow">${s.free > 0 ? `<div>Можеш да харчиш по <b class="num">${money(s.free / left)}</b> на ден</div>` : `<div>Харчено е <b class="num">${money(-s.free)}</b> над приходите</div>`}
           <div class="small sub">Остават ${left} ${left === 1 ? 'ден' : 'дни'} до края на периода${spentP !== null ? ` · похарчени ${spentP}% от приходите` : ''}</div></div></div>` : '';
-    return `<div class="home2${hide ? ' hide' : ''}"><div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="hide-amt" title="${hide ? 'Покажи сумите' : 'Скрий сумите'}" aria-label="${hide ? 'Покажи сумите' : 'Скрий сумите'}">${hide ? '🙈' : '👁'}</button><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm only-desktop" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
+    return `<div class="home2"><div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
       ${periodBar(r)}
       ${reviewHomeCard()}
       ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
@@ -1994,13 +1993,13 @@ function viewSettings() {
       ${st.theme === 'schedule' ? `<div class="grid-2" style="gap:0 10px"><label class="field"><span>Тъмна от</span><input class="input" type="time" id="set-dark-from" value="${esc(st.darkFrom || '20:00')}"></label><label class="field"><span>до</span><input class="input" type="time" id="set-dark-to" value="${esc(st.darkTo || '07:00')}"></label></div>
         <p class="hint">Вечер темата става тъмна сама, а сутрин се връща светла.</p>` : ''}
       <div class="field"><span>Начален екран</span>${seg('home-style', st.homeStyle || 'classic', [['classic', 'Класически'], ['new', 'Нов']])}</div>
-      <p class="hint">Новият е с цветна карта, „по колко на ден“, бутони за бърз разход и 👁 за скриване на сумите.</p>
+      <p class="hint">Новият е с цветна карта, „по колко на ден“, бутони за бърз разход.</p>
       <div class="field"><span>Иконки на категориите</span>${seg('icon-style', st.iconStyle || 'emoji', [['emoji', 'Емоджи'], ['box', 'Линейни в поле'], ['line', 'Само линейни']])}</div>
       <div class="row" style="gap:6px;margin-top:8px">${['🛒', '⛽', '🍽️', '💡', '💊', '🧸', '🎁'].map((e, i) => badge(e, COLORS[[7, 1, 5, 6, 4, 3, 8][i]])).join('')}</div>
       <div class="field"><span>Записи</span>${seg('ent-view-set', st.entView || 'list', [['list', '☰ Списък'], ['cal', '📅 Календар']])}</div>
       <p class="hint">Можеш да превключваш и с бутона 📅 / ☰ горе в Записи.</p>
       <div class="field"><span>Анимации</span>${seg('anim', st.anim === false ? 'off' : 'on', [['on', 'Включени'], ['off', 'Изключени']])}</div>
-      <p class="hint">Изброяване на сумите, плавни ленти и листове, конфети при достигната цел. Плъзни ред в Записи наляво, за да го изтриеш.</p>
+      <p class="hint">Плавни ленти и листове, конфети при достигната цел. Плъзни ред в Записи наляво, за да го изтриеш.</p>
     </div>
     <div class="card"><h2>Вход с парола</h2>
       ${Lock.key ? `<p class="small muted" style="margin-top:0">✅ Включен. Данните на това устройство са криптирани.</p>
@@ -2825,7 +2824,6 @@ function route() {
   } else html = viewHome();
   $('#view').innerHTML = html;
   if (path !== lastPath && animOn()) { const v = $('#view'); v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); clearTimeout(route.h); route.h = setTimeout(() => v.classList.remove('enter'), 900); }
-  countUp($('#view'));
   $('#view').classList.toggle('wide', tab === 'table');
   $$('#tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
   $$('#tabbar a[data-also]').forEach((a) => a.classList.toggle('active-m', a.dataset.also.split(' ').includes(tab))); // „Спестявания“ свети и за Инвестиции/Баланс
@@ -3422,7 +3420,6 @@ document.addEventListener('click', (e) => {
     case 'ent-view': S.settings.entView = S.settings.entView === 'cal' ? 'list' : 'cal'; save(); render(); break;
     case 'cal-day': UI.calDay = d.v; refreshEntriesList(); break;
     case 'cal-add': openEntry(null, { date: d.v }); break;
-    case 'hide-amt': S.settings.hideAmt = !S.settings.hideAmt; save(); render(); break;
     case 'quick-add': openEntry(null, { type: 'expense', categoryId: d.cat, merchant: d.m }); break;
 
     case 'new-entry': openEntry(null); break;
