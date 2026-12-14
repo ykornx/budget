@@ -207,7 +207,8 @@ function defaultData() {
       { id: uid(), name: 'Кеш', icon: '💵', archived: false },
       { id: uid(), name: 'Ваучери', icon: '🎟️', archived: false }
     ],
-    balances: {} // { 'начало на периода (YYYY-MM-DD)': { accountId: сума } }
+    balances: {}, // { 'начало на периода (YYYY-MM-DD)': { accountId: сума } }
+    expectedInc: [] // еднократни очаквани приходи { id, name, amount, categoryId, date }
   };
 }
 
@@ -1285,14 +1286,6 @@ function viewHome() {
       }).join('')
     : `<p class="muted small" style="margin:0">Няма зададени лимити. <a href="#/settings/categories">Задай лимит</a> на категория, за да следиш харченето.</p>`;
 
-  // Очаквани приходи
-  const expected = orderedCats('income').filter((c) => c.expected > 0);
-  const expHtml = expected.length ? `<div class="card"><h2>Очаквани приходи</h2>${expected.map((c) => {
-    const got = spentOf(c), p = got / c.expected;
-    const st = p >= 1 ? '✅ получен' : got > 0 ? 'частично' : 'още не е постъпил';
-    return `<div class="limit-row"><div class="row between"><span>${ico(c.icon, c.color)} ${esc(c.name)} <span class="small muted">· ${st}</span></span><span class="num small">${money(got)} / ${money(c.expected)}</span></div>
-      <div class="bar"><span style="width:${Math.min(100, p * 100)}%"></span></div></div>`;
-  }).join('')}</div>` : '';
 
   // Фондове
   const funds = topFunds();
@@ -1323,6 +1316,7 @@ function viewHome() {
     return `<div class="home2"><div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="icon-btn" data-action="go-search" aria-label="Търси в записите" title="Търси в записите">🔍</button><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
       ${periodBar(r)}
       ${reviewHomeCard()}
+      ${expRemindHtml()}
       ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
       <div class="card hero">
         <div class="row between"><span class="small sub">Свободен остатък</span><span class="row small sub" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
@@ -1344,7 +1338,7 @@ function viewHome() {
         <div class="card"><h2>Лимити</h2>${limitsHtml}</div>
         ${fundsHtml || ''}
       </div>
-      ${expHtml}
+      ${expectedCard(r, s)}
       ${wealthCard()}
       <div class="card"><div class="row between"><h2 style="margin:0">Последни записи</h2><a href="#/entries" class="small">Всички ›</a></div>
         ${recent.length ? `<ul class="list">${recent.map(recordRow).join('')}</ul>` : empty('✍️', hasData ? 'Няма записи за този период.' : 'Добави първия си запис с бутона „+“.')}
@@ -1354,6 +1348,7 @@ function viewHome() {
   return `<div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="icon-btn" data-action="go-search" aria-label="Търси в записите" title="Търси в записите">🔍</button><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
     ${periodBar(r)}
     ${reviewHomeCard()}
+    ${expRemindHtml()}
     ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
     <div class="card">
       <div class="row between"><span class="muted small">Свободен остатък</span><span class="row small muted" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
@@ -1375,7 +1370,7 @@ function viewHome() {
       <div class="card"><h2>Лимити</h2>${limitsHtml}</div>
       ${fundsHtml || ''}
     </div>
-    ${expHtml}
+    ${expectedCard(r, s)}
     ${wealthCard()}
     <div class="card"><div class="row between"><h2 style="margin:0">Последни записи</h2><a href="#/entries" class="small">Всички ›</a></div>
       ${recent.length ? `<ul class="list">${recent.map(recordRow).join('')}</ul>` : empty('✍️', hasData ? 'Няма записи за този период.' : 'Добави първия си запис с бутона „+“.')}
@@ -1414,7 +1409,7 @@ function forecast(r, s) {
   }
   const pace = daily / elapsed;
   const got = (c) => (c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0;
-  const expInc = orderedCats('income').filter((c) => c.expected > 0).reduce((a, c) => a + Math.max(0, c.expected - got(c)), 0);
+  const expInc = orderedCats('income').filter((c) => c.expected > 0).reduce((a, c) => a + Math.max(0, c.expected - got(c)), 0) + expInPeriod(r).reduce((a, x) => a + x.amount, 0);
   const free = round2(s.income + expInc - (s.expense + pace * left + unpaid) - s.savings);
   return { free, pace, left, upcoming: round2(upcoming), unpaid: round2(unpaid), expInc: round2(expInc) };
 }
@@ -1447,6 +1442,94 @@ function billsCard() {
       const when = !t.amount && !b?.day ? '<span class="tag soon">чака сума</span>' : dd < 0 ? `<span class="tag late">просрочено ${days(-dd)}</span>` : dd === 0 ? '<span class="tag late">днес</span>' : `<span class="tag soon">след ${days(dd)} · ${dmy(t.date).slice(0, 5)}</span>`;
       return `<li class="item" data-action="edit-entry" data-id="${t.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(t.merchant || catName(t.categoryId))}</div><div class="s">${when}${t.amount ? '' : ' въведи сумата, когато платиш'}</div></div>${t.amount ? `<span class="num">${money(t.amount)}</span>` : '<span class="nosum">без сума</span>'}</li>`;
     }).join('')}</ul>${list.length > 6 ? `<p class="hint" style="margin-bottom:0">…и още ${list.length - 6} в Записи.</p>` : ''}</div>`;
+}
+
+// ---------- Очаквани приходи: редовни (по категории) и еднократни (S.expectedInc) ----------
+// Еднократните не влизат в сумите, докато не се отбележат като получени (тогава стават обикновен приход).
+const EXP = () => (S.expectedInc = S.expectedInc || []);
+const daysFrom = (d) => Math.round((parseD(d) - parseD(today())) / 86400000);
+function expWhen(x) {
+  const dd = daysFrom(x.date);
+  return dd > 0 ? `<span class="tag soon">след ${nDays(dd)} · ${dmy(x.date).slice(0, 5)}</span>` : dd === 0 ? '<span class="tag soon">днес</span>' : `<span class="tag ${dd < -30 ? 'late' : 'soon'}">закъснява ${nDays(-dd)}</span>`;
+}
+const expInPeriod = (r) => EXP().filter((x) => inR(x.date, r));
+function expectedCard(r, s) {
+  const cur = r.offset === 0;
+  const regular = orderedCats('income').filter((c) => c.expected > 0);
+  const once = (cur ? [...EXP()] : expInPeriod(r)).sort(byDateAsc);
+  if (!cur && !regular.length && !once.length) return '';
+  const got = (c) => round2((c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0);
+  const regHtml = regular.map((c) => {
+    const g = got(c), p = g / c.expected;
+    const st = p >= 1 ? '✅ получен' : g > 0 ? 'частично' : 'още не е постъпил';
+    return `<div class="limit-row"><div class="row between"><span>${ico(c.icon, c.color)} ${esc(c.name)} <span class="small muted">· ${st}</span></span><span class="num small">${money(g)} / ${money(c.expected)}</span></div>
+      <div class="bar"><span style="width:${Math.min(100, p * 100)}%"></span></div></div>`;
+  }).join('');
+  const onceHtml = once.length ? `<ul class="list">${once.map((x) => { const c = cat(x.categoryId) || { icon: '💰', color: '#15803d' }; return `<li class="item" data-action="exp-edit" data-id="${x.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">⏳ ${esc(x.name)}</div><div class="s">${expWhen(x)}</div></div>
+      <div style="text-align:right"><div class="num pos">${money(x.amount)}</div><button class="link-btn small" data-action="exp-got" data-id="${x.id}">✓ Получен</button></div></li>`; }).join('')}</ul>` : '';
+  return `<div class="card expected"><div class="row between"><h2 style="margin:0">Очаквани приходи</h2>${cur ? '<button class="btn sm" data-action="exp-new">＋ Очакван приход</button>' : ''}</div>
+    ${regHtml}${regular.length && once.length ? '<div class="small muted" style="margin:14px 0 0;font-weight:600">Еднократни</div>' : ''}${onceHtml}
+    ${!regular.length && !once.length ? '<p class="small muted" style="margin:8px 0 0">Добави очакван приход — бонус, връщане на данък, пари, които ти дължат. Виждаш го тук и в прогнозата, но не влиза в сумите, докато не го отбележиш като получен.</p>' : ''}
+    ${cur && !regular.length ? '<p class="hint" style="margin-bottom:0">За редовни приходи (заплата) задай „Очаквана месечна сума“ в <button class="link-btn" data-action="exp-cats">категорията</button>.</p>' : ''}</div>`;
+}
+// Напомняне: еднократен очакван приход, който закъснява с повече от месец и още не е отбелязан като получен
+function expRemindHtml() {
+  if (UI.offset !== 0) return '';
+  const T = today(), late = EXP().filter((x) => daysFrom(x.date) < -30 && !(x.snooze && x.snooze > T)).sort(byDateAsc);
+  return late.map((x) => `<div class="warnbox exp-remind">⏰ Очакваният приход <b>„${esc(x.name)}“</b> (${money(x.amount)}) трябваше да дойде на ${dmy(x.date)} — получи ли го?
+    <div class="row wrap" style="gap:6px;margin-top:8px"><button class="btn sm primary" data-action="exp-got" data-id="${x.id}">✓ Получен</button><button class="btn sm" data-action="exp-snooze" data-id="${x.id}">Още чакам</button><button class="btn sm" data-action="exp-drop" data-id="${x.id}">Няма да дойде</button></div></div>`).join('');
+}
+function openExp(id) {
+  const x = id ? EXP().find((e) => e.id === id) : null;
+  const def = x?.categoryId || S.categories.find((c) => c.type === 'income' && !c.archived && c.name === 'Бонуси и премии')?.id || S.categories.find((c) => c.type === 'income' && !c.archived)?.id || '';
+  F = { form: 'exp', id: x?.id || null };
+  openSheet(`${sheetHead(x ? 'Очакван приход' : 'Нов очакван приход')}
+    <label class="field"><span>Какво (напр. бонус, данъчно връщане)</span><input class="input" id="e-name" value="${esc(x?.name || '')}" autocomplete="off"></label>
+    <label class="field"><span>Сума</span><input class="input num" id="e-amount" inputmode="decimal" value="${esc(x ? fmtInput(x.amount) : '')}"></label>
+    <label class="field"><span>Категория</span>${catSelect('income', def, 'id="e-cat"')}</label>
+    <label class="field"><span>Кога се очаква</span><input class="input" id="e-date" type="date" value="${esc(x?.date || today())}"></label>
+    <p class="hint">Не влиза в приходите, докато не натиснеш „✓ Получен“. Ако закъснее с повече от месец, ще ти напомня на началния екран.</p>
+    <div class="sheet-actions">${x ? '<button class="btn danger" data-action="exp-del">Изтрий</button><button class="btn" data-action="exp-got" data-id="' + x.id + '">✓ Получен</button>' : ''}<button class="btn primary" data-action="exp-save">Запази</button></div>`);
+  if (!x) setTimeout(() => $('#e-name')?.focus(), 60);
+}
+function saveExp() {
+  const name = $('#e-name').value.trim(), amount = parseAmt($('#e-amount').value), categoryId = $('#e-cat').value, date = $('#e-date').value;
+  if (!name) { toast('Въведи какво очакваш'); return; }
+  if (!(amount > 0)) { toast('Невалидна сума'); return; }
+  if (!categoryId) { toast('Избери категория'); return; }
+  if (!date) { toast('Избери дата'); return; }
+  const x = F.id && EXP().find((e) => e.id === F.id);
+  if (x) Object.assign(x, { name, amount, categoryId, date, snooze: null }); else EXP().push({ id: uid(), ts: Date.now(), name, amount, categoryId, date });
+  save(); closeSheet(); render(); toast('Запазено ✓');
+}
+function openExpGot(id) {
+  const x = EXP().find((e) => e.id === id);
+  if (!x) return;
+  F = { form: 'expGot', id };
+  openSheet(`${sheetHead('Получен приход')}
+    <p class="small" style="margin:0">⏳ <b>${esc(x.name)}</b> · ${esc(catName(x.categoryId))}</p>
+    <label class="field"><span>Получена сума</span><input class="input num" id="g-amount" inputmode="decimal" value="${esc(fmtInput(x.amount))}"></label>
+    <label class="field"><span>Дата на получаване</span><input class="input" id="g-date" type="date" value="${esc(today())}"></label>
+    <p class="hint">Ще се запише като обикновен приход и ще излезе от очакваните.</p>
+    <div class="sheet-actions"><button class="btn primary" data-action="exp-got-save">✓ Запиши като приход</button></div>`);
+}
+function saveExpGot() {
+  const x = EXP().find((e) => e.id === F.id);
+  const amount = parseAmt($('#g-amount').value), date = $('#g-date').value || today();
+  if (!x) { closeSheet(); return; }
+  if (!(amount > 0)) { toast('Невалидна сума'); return; }
+  const t = { id: uid(), ts: Date.now(), type: 'income', amount, categoryId: x.categoryId, splits: null, date, merchant: x.name, note: '' };
+  S.transactions.push(t);
+  S.expectedInc = EXP().filter((e) => e !== x);
+  save(); closeSheet(); render(); flash(t.id);
+  toast(`Записан приход ${money(amount)} ✓`, () => { S.transactions = S.transactions.filter((y) => y !== t); EXP().push(x); save(); render(); });
+}
+function dropExp(id) {
+  const x = EXP().find((e) => e.id === id);
+  if (!x) return;
+  S.expectedInc = EXP().filter((e) => e !== x);
+  save(); if (F?.form === 'exp') closeSheet(); render();
+  toast('Премахнат', () => { EXP().push(x); save(); render(); });
 }
 
 // На телефона (където няма място в долното меню) — бърз достъп до Инвестиции и Личен баланс.
@@ -1624,6 +1707,9 @@ function viewTable() {
   const b = balancesFor(r);
   const bt = balTotal(b);
   const line = (l, v, attrs = '', cls = '') => `<div class="xrow ${cls}" ${attrs}><span>${l}</span><span class="num">${v}</span></div>`;
+  // Еднократни очаквани приходи с дата в периода — бледи, с ⏳; не влизат в общата сума
+  const pend = expInPeriod(r).sort(byDateAsc);
+  const pendHtml = pend.map((x) => line(`⏳ ${esc(cat(x.categoryId)?.icon || '')} ${esc(catName(x.categoryId))} <span class="muted">· ${esc(x.name)} · очаква се ${dmy(x.date).slice(0, 5)}</span>`, money(x.amount), `data-action="exp-edit" data-id="${x.id}"`, 'click pend')).join('');
   const incHtml = inc.map((t) => line(`${esc(cat(t.categoryId)?.icon || '')} ${esc(catName(t.categoryId))}${t.merchant || t.note ? ` <span class="muted">· ${esc(t.merchant || t.note)}</span>` : ''}`, t.amount ? money(t.amount) : 'без сума', `data-action="edit-entry" data-id="${t.id}"`, 'click')).join('');
   // Фондове: начално салдо, добавка през месеца и наличност в края — за всеки фонд (подфондовете с отстъп)
   const fRows = orderedFunds(true).map((f) => ({ f, m: fundMonth(f, r) })).filter(({ f, m }) => !f.archived || m.start || m.add || m.end);
@@ -1654,7 +1740,7 @@ function viewTable() {
           <div class="xlist">${fundsTable || '<p class="small muted">Няма фондове.</p>'}</div>
           <p class="hint" style="margin-bottom:0">Добавка = вноските през месеца (вкл. разходите в „Касичка“) минус тегленията. Наличността е към края на месеца.</p></div>
         <div class="card"><div class="row between"><h2 style="margin:0">Приходи</h2><button class="btn sm" data-action="table-add-income">＋</button></div>
-          <div class="xlist">${incHtml || '<p class="small muted">Няма приходи.</p>'}</div>
+          <div class="xlist">${incHtml || (pend.length ? '' : '<p class="small muted">Няма приходи.</p>')}${pendHtml}</div>
           ${line('Общо', money(s.income), '', 'xtot pos')}</div>
         <div class="card"><h2>Обобщение</h2>
           ${line('Приходи', money(s.income), '', 'pos')}
@@ -1681,7 +1767,11 @@ function donutSvg(slices, centerTop, centerBottom) {
     <text x="21" y="25" text-anchor="middle" style="font-size:4.2px;font-weight:700;fill:var(--text)">${esc(centerBottom)}</text></svg>`;
 }
 function barsSvg(groups, series, opt = {}) {
-  const W = 640, H = 240, padL = 8, padB = 34, padT = opt.labels ? 14 : 10;
+  // С opt.labels над всяка група колони се пише сумата хоризонтално; при няколко серии — една под друга, в цвета на серията.
+  // Шрифтът е колкото позволява ширината на колоната (за да се чете и на телефон)
+  const maxChars = Math.max(1, ...groups.flatMap((g) => series.map((s) => Math.round(Math.max(0, g[s.key] || 0)).toLocaleString('bg-BG').length)));
+  const fs = Math.round(Math.min(24, ((640 - 16) / groups.length) * 0.95 / (maxChars * 0.6))), lh = fs + 3;
+  const W = 640, H = 240 + (opt.labels ? lh * series.length : 0), padL = 8, padB = 34, padT = opt.labels ? 8 + lh * series.length : 10;
   const max = Math.max(1, ...groups.flatMap((g) => series.map((s) => g[s.key] || 0)));
   const gw = (W - padL * 2) / groups.length;
   const bw = Math.min(30, (gw - 12) / series.length);
@@ -1689,16 +1779,20 @@ function barsSvg(groups, series, opt = {}) {
   for (let i = 0; i <= 3; i++) { const y = padT + ((H - padB - padT) * i) / 3; out += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`; }
   groups.forEach((g, gi) => {
     const x0 = padL + gi * gw + (gw - bw * series.length - 2 * (series.length - 1)) / 2;
+    let hMax = 0;
     series.forEach((s, si) => {
       const v = Math.max(0, g[s.key] || 0);
       const h = ((H - padB - padT) * v) / max;
+      hMax = Math.max(hMax, h);
       out += `<rect x="${x0 + si * (bw + 2)}" y="${H - padB - h}" width="${bw}" height="${Math.max(h, v > 0 ? 1 : 0)}" rx="3" fill="${s.color}"><title>${esc(g.label)} · ${s.label}: ${money(v)}</title></rect>`;
-      if (opt.labels && v > 0) { // сумата, завъртяна по дължината на колоната (вътре, ако се събира; иначе над нея)
-        const txt = Math.round(v).toLocaleString('bg-BG'), need = txt.length * 9 + 10, cx = x0 + si * (bw + 2) + bw / 2 + 5.5, inside = h >= need;
-        const y = inside ? H - padB - 6 : H - padB - h - 4;
-        out += `<text x="${cx}" y="${y}" transform="rotate(-90 ${cx} ${y})" text-anchor="start" style="font-size:16px;font-weight:600;fill:${inside ? '#fff' : 'var(--text)'}">${txt}</text>`;
-      }
     });
+    if (opt.labels) {
+      const vals = series.map((s) => ({ s, v: Math.max(0, g[s.key] || 0) })).filter((x) => x.v > 0), cx = padL + gi * gw + gw / 2;
+      vals.forEach((x, k) => {
+        const y = H - padB - hMax - 5 - (vals.length - 1 - k) * lh;
+        out += `<text x="${cx}" y="${y}" text-anchor="middle" style="font-size:${fs}px;font-weight:600;fill:${series.length > 1 ? x.s.color : 'var(--text)'}">${Math.round(x.v).toLocaleString('bg-BG')}</text>`;
+      });
+    }
     out += `<text x="${padL + gi * gw + gw / 2}" y="${H - 6}" text-anchor="middle">${esc(g.label)}</text>`;
   });
   const legend = series.map((s) => `<span class="row small" style="gap:5px"><span class="dot" style="background:${s.color}"></span>${s.label}</span>`).join('');
@@ -2060,7 +2154,7 @@ function viewReports() {
       </div>
       <div class="card">
         <div class="row between wrap" style="margin-bottom:10px"><h2 style="margin:0">По периоди</h2>${seg('report-months', String(N), [['6', '6 мес.'], ['12', '12 мес.']])}</div>
-        ${barsSvg(hist, series)}
+        ${barsSvg(hist, series, { labels: true })}
       </div>
       <div class="card">
         <h2>Разходи по категории</h2>
@@ -2269,16 +2363,20 @@ function fundHistory(f, ops, OPL) {
     g.list.push(o);
     if (o.type === 'deposit') g.dep += o.amount; else if (o.type === 'withdraw') g.wd += o.amount;
   }
+  // Разгънат е само текущият месец; предходните се отварят с докосване (по един наведнъж)
+  // (засега само за „Касичка“; другите фондове показват всички месеци разгънати)
+  const curYm = today().slice(0, 7), open = UI.fhOpen || {}, fold = f.name.trim().toLowerCase() === 'касичка';
   return groups.map((g) => {
     const [y, m] = g.ym.split('-').map(Number);
     const net = round2(g.dep - g.wd);
     const parts = [g.dep ? `вноски ${money(g.dep)}` : '', g.wd ? `тегления ${money(g.wd)}` : ''].filter(Boolean).join(' · ');
-    return `<div class="day-head month-head"><span>${MONTHS[m - 1][0].toUpperCase() + MONTHS[m - 1].slice(1)} ${y}${parts && g.dep && g.wd ? ` <span class="small muted">(${parts})</span>` : ''}</span><span class="num ${net > 0 ? 'sav' : net < 0 ? 'neg' : 'muted'}">${net ? money(net, true) : ''}</span></div>
-      <div class="card" style="margin-top:0;padding:4px 14px"><ul class="list">${g.list.map((o) => {
+    const isOpen = !fold || (g.ym === curYm ? open.cur !== f.id + '|' + g.ym : open.fid === f.id && open.ym === g.ym);
+    return `<div class="day-head month-head${fold ? ' fh-toggle" data-action="fh-toggle" data-f="' + f.id + '" data-ym="' + g.ym + '" role="button" aria-expanded="' + isOpen : ''}"><span>${fold ? `<span class="fh-arr">${isOpen ? '▾' : '▸'}</span> ` : ''}${MONTHS[m - 1][0].toUpperCase() + MONTHS[m - 1].slice(1)} ${y}${parts && g.dep && g.wd ? ` <span class="small muted">(${parts})</span>` : ''}</span><span class="num ${net > 0 ? 'sav' : net < 0 ? 'neg' : 'muted'}">${net ? money(net, true) : ''}</span></div>
+      ${isOpen ? `<div class="card" style="margin-top:0;padding:4px 14px"><ul class="list">${g.list.map((o) => {
         const [l, cls, sg] = OPL[o.type];
         const d = parseD(o.date);
         return `<li class="item" data-action="${o.tx ? 'edit-entry' : 'edit-op'}" data-id="${o.id}"><div class="grow"><div class="t">${l}${o.tx ? ' (от бюджета)' : ''}${o.fundId !== f.id ? ` · ${esc(fund(o.fundId)?.name || '?')}` : ''}</div><div class="s">${d.getDate()} ${MONTHS[d.getMonth()]}${o.note ? ' · ' + esc(o.note) : ''}</div></div><div class="num ${cls}">${sg}${money(o.amount)}</div></li>`;
-      }).join('')}</ul></div>`;
+      }).join('')}</ul></div>` : ''}`;
   }).join('');
 }
 
@@ -4093,6 +4191,22 @@ document.addEventListener('click', (e) => {
     case 'bk-open': unlockBackup(); break;
     case 'data-check': openDataCheck(); break;
     case 'year-open': openYear(d.v); break;
+    case 'exp-new': openExp(null); break;
+    case 'exp-edit': openExp(d.id); break;
+    case 'exp-save': saveExp(); break;
+    case 'exp-del': if (confirm('Да изтрия ли очаквания приход?')) dropExp(F.id); break;
+    case 'exp-got': openExpGot(d.id); break;
+    case 'exp-got-save': saveExpGot(); break;
+    case 'exp-snooze': { const x = EXP().find((e) => e.id === d.id); if (x) { x.snooze = addDays(today(), 14); save(); render(); toast('Ще ти напомня пак след 2 седмици'); } break; }
+    case 'exp-drop': dropExp(d.id); break;
+    case 'exp-cats': UI.catTab = 'income'; location.hash = '#/settings/categories'; break;
+    case 'fh-toggle': {
+      const o = (UI.fhOpen = UI.fhOpen || {}), k = d.f + '|' + d.ym;
+      if (d.ym === today().slice(0, 7)) o.cur = o.cur === k ? null : k;
+      else if (o.fid === d.f && o.ym === d.ym) { o.fid = null; o.ym = null; }
+      else { o.fid = d.f; o.ym = d.ym; }
+      render(); break;
+    }
     case 'subs-open': location.hash = '#/subs'; break;
     case 'subs-later': S.settings.subsSeen = [...new Set([...(S.settings.subsSeen || []), ...newSubs().map((x) => x.key)])]; save(); render(); break;
     case 'subs-add': addSub(d.k); break;

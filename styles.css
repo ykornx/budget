@@ -550,3 +550,12 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 .subs-total .v { font-size: 26px; font-weight: 800; }
 .new-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-right: 5px; vertical-align: 1px; }
 @media (max-width: 640px) { .extras { grid-template-columns: 1fr; gap: 0; } .extras > .card + .card { margin-top: 12px; } }
+
+/* ---- История на фонд: месеци, които се разгъват ---- */
+.fh-toggle { cursor: pointer; user-select: none; }
+.fh-toggle .fh-arr { display: inline-block; width: 14px; color: var(--muted); }
+.fh-toggle[aria-expanded="false"] { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+
+/* ---- Очаквани приходи ---- */
+.xrow.pend { opacity: .6; font-style: italic; }
+.exp-remind b { color: inherit; }
