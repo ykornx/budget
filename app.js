@@ -1336,6 +1336,7 @@ function viewHome() {
         ${perDay}
       </div>
       ${billsCard()}
+      ${subsHomeCard()}
       ${forecastCard(r, s)}
       ${quickChips()}
       ${balancesCard(r, s)}
@@ -1367,6 +1368,7 @@ function viewHome() {
       </div>
     </div>
     ${billsCard()}
+    ${subsHomeCard()}
     ${forecastCard(r, s)}
     ${balancesCard(r, s)}
     <div class="grid-2">
@@ -1756,6 +1758,228 @@ function reviewHomeCard() {
   return `<div class="card review-home"><div class="row between"><div><div class="t" style="font-weight:700">📋 Прегледът за ${esc(pr.label)} е готов</div><div class="small muted">Разходи ${money(s.expense)} · спестени ${s.income > 0 ? Math.round((s.savings / s.income) * 100) + '%' : money(s.savings)}</div></div>
     <span class="row" style="gap:6px"><button class="btn sm primary" data-action="review-open">Виж</button><button class="icon-btn" data-action="review-hide" aria-label="Скрий">✕</button></span></div></div>`;
 }
+// ---------- Годината в числа (отваря се само от бутон в Отчети) ----------
+const dLong = (d) => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
+const nDays = (n) => `${n} ${n === 1 ? 'ден' : 'дни'}`;
+const yearsWithData = () => { const T = today().slice(0, 4); return [...new Set(S.transactions.filter((t) => t.amount > 0).map((t) => t.date.slice(0, 4)))].filter((y) => y >= '2000' && y <= T).sort().reverse(); };
+function yearStats(y) {
+  const T = today(), ys = `${y}-01-01`, ye = `${Number(y) + 1}-01-01`;
+  const partial = T < ye, end = partial ? addDays(T, 1) : ye;
+  const txs = S.transactions.filter((t) => t.date >= ys && t.date < end && t.amount > 0);
+  if (!txs.length) return null;
+  const first = txs.reduce((a, t) => (t.date < a ? t.date : a), end);
+  const start = first <= addDays(ys, 14) ? ys : first;
+  const days = Math.round((parseD(end) - parseD(start)) / 86400000);
+  if (days < 28 || txs.length < 10) return { tooEarly: true };
+  const r = { start, end }, s = summary(r);
+  // Същият период на предходната година — само ако тогава вече е имало записи
+  const py = String(Number(y) - 1), pr = { start: py + start.slice(4), end: partial ? py + end.slice(4) : ys };
+  const hadPrev = S.transactions.some((t) => t.date <= addDays(pr.start, 14) && t.amount > 0);
+  const ps = hadPrev ? summary(pr) : null;
+  // По месеци
+  const curM = T.slice(0, 7), months = [];
+  for (let m = 1; m <= 12; m++) {
+    const k = `${y}-${String(m).padStart(2, '0')}`;
+    const v = round2((M().byMonth.get(k) || []).reduce((a, t) => a + (t.type === 'expense' ? t.amount : 0), 0));
+    months.push({ m: m - 1, v, st: k > curM ? 'fut' : k === curM ? 'cur' : k < start.slice(0, 7) ? 'none' : 'done' });
+  }
+  const done = months.filter((x) => x.st === 'done' && x.v > 0);
+  const hi = done.length >= 2 ? done.reduce((a, x) => (x.v > a.v ? x : a)) : null;
+  const lo = done.length >= 2 ? done.reduce((a, x) => (x.v < a.v ? x : a)) : null;
+  // Търговци
+  const exp = txs.filter((t) => t.type === 'expense');
+  const mm = new Map();
+  for (const t of exp) {
+    const n = (t.merchant || '').trim(); if (!n) continue;
+    const k = n.toLowerCase(), x = mm.get(k) || { name: n, sum: 0, n: 0, icon: cat(t.categoryId)?.icon || '🛒' };
+    x.sum += t.amount; x.n++; mm.set(k, x);
+  }
+  const merchants = [...mm.values()].sort((a, b) => b.sum - a.sum).slice(0, 5);
+  // Навици: дни без харчене, ден от седмицата, най-голям разход
+  const spentDays = new Set(exp.map((t) => t.date)), wd = [0, 0, 0, 0, 0, 0, 0];
+  for (const t of exp) wd[parseD(t.date).getDay()] += t.amount;
+  let streak = 0, best = 0, bestEnd = null, free = 0;
+  for (let d = start; d < end; d = addDays(d, 1)) {
+    if (spentDays.has(d)) { streak = 0; continue; }
+    free++; streak++;
+    if (streak > best) { best = streak; bestEnd = d; }
+  }
+  const big = exp.reduce((a, t) => (!a || t.amount > a.amount ? t : a), null);
+  const topWd = wd.indexOf(Math.max(...wd));
+  // Фондове
+  const funds = topFunds(true).map((f) => ({ f, ...fundMonth(f, r) })).filter((x) => x.end || x.add || x.start);
+  const cats = new Set(); for (const t of txs) for (const p of parts(t)) cats.add(topId(p.categoryId));
+  return { y, partial, start, end, T, days, n: txs.length, cats: cats.size, s, py, ps, months, hi, lo, merchants, best, bestStart: bestEnd && addDays(bestEnd, 1 - best), bestEnd, free, big, topWd, funds };
+}
+function yearSlides(Y) {
+  const out = [], { s } = Y, y = Y.y;
+  const span = Y.partial ? `${dLong(Y.start)} – ${dLong(Y.T)}` : Y.start > `${y}-01-01` ? `от ${dLong(Y.start)}, откакто има записи` : '';
+  out.push(['s1', `<div class="tag-y">Семеен бюджет · ${y}</div><h3>${Y.partial ? `${y} досега 🎆` : `Твоята ${y}<br>в числа 🎆`}</h3><div class="huge">${nDays(Y.days)}</div>
+    <div class="sub">${span ? span + '<br>' : ''}${Y.n.toLocaleString('bg-BG')} ${Y.n === 1 ? 'запис' : 'записа'} в ${Y.cats} ${Y.cats === 1 ? 'категория' : 'категории'}.<br>Да видим какво се случи…</div><div class="grow"></div><div class="hint2">Докосни, за да продължиш ›</div>`]);
+  const rate = s.income > 0 ? ` · ${Math.round((s.savings / s.income) * 100)}%` : '';
+  let cmp = '';
+  if (Y.ps && Y.ps.expense > 0) {
+    const d = Math.round(((s.expense - Y.ps.expense) / Y.ps.expense) * 100);
+    cmp = `<div class="sub" style="margin-top:16px">${d > 0 ? '📈' : '📉'} Разходите са с <b>${Math.abs(d)}% ${d > 0 ? 'повече' : 'по-малко'}</b> ${Y.partial ? `от същия период на ${Y.py}` : `от ${Y.py}`}.</div>`;
+  }
+  out.push(['s5', `<div class="tag-y">Приходи и разходи</div>${s.income > 0 ? `<h3>Изкарахте</h3><div class="huge">${money(s.income)}</div>` : `<h3>Похарчихте</h3><div class="huge">${money(s.expense)}</div>`}
+    <div class="rows">${s.income > 0 ? `<div class="r"><span>Похарчени</span><b>${money(s.expense)}</b></div>` : ''}<div class="r"><span>Спестени</span><b>${money(s.savings)}${rate}</b></div>${s.income > 0 ? `<div class="r"><span>Свободен остатък</span><b>${money(s.free)}</b></div>` : ''}</div>${cmp}`]);
+  if (Y.hi) {
+    const max = Math.max(...Y.months.map((x) => x.v), 1);
+    const avg = Y.months.filter((x) => x.st === 'done').reduce((a, x, _, arr) => a + x.v / arr.length, 0);
+    out.push(['s2', `<div class="tag-y">Месец по месец</div><h3>Най-скъп беше<br><b>${MONTHS[Y.hi.m]}</b> — ${money(Y.hi.v)}</h3>
+      <div class="mbars">${Y.months.map((x) => `<div class="${x.st === 'fut' || x.st === 'none' ? 'fut' : x.st === 'cur' ? 'cur' : x === Y.hi ? 'hi' : x === Y.lo ? 'lo' : ''}" style="height:${x.st === 'fut' || x.st === 'none' ? 3 : Math.max(3, Math.round((x.v / max) * 100))}%"></div>`).join('')}</div>
+      <div class="mlab">${MONTHS_S.map((m) => `<span>${m.slice(0, 1)}</span>`).join('')}</div>
+      <div class="sub" style="margin-top:16px">Най-пестелив: <b>${MONTHS[Y.lo.m]}</b> — ${money(Y.lo.v)} 💚<br>Средно на месец: <b>${money(avg)}</b>${Y.partial ? '<br><span style="opacity:.8">Текущият месец (на райета) още тече и не се сравнява.</span>' : ''}</div>`]);
+  }
+  if (Y.merchants.length) {
+    const t = Y.merchants[0];
+    out.push(['s3', `<div class="tag-y">Любими места</div><h3>Най-много харчихте в</h3><div class="rows">${Y.merchants.map((x) => `<div class="r"><span>${esc(x.icon)} ${esc(x.name)}</span><b>${money(x.sum)} · ${x.n}×</b></div>`).join('')}</div>
+      ${t.n > 1 ? `<div class="sub" style="margin-top:14px">Средно по <b>${money(t.sum / t.n)}</b> на посещение в ${esc(t.name)}.</div>` : ''}`]);
+  }
+  if (Y.best > 0) {
+    out.push(['s4', `<div class="tag-y">Навици</div><h3>Най-дълга серия<br>без харчене</h3><div class="huge">${nDays(Y.best)} 🔥</div>
+      <div class="sub">${Y.best > 1 ? `${dLong(Y.bestStart)} – ${dLong(Y.bestEnd)}` : dLong(Y.bestEnd)}.<br>Общо <b>${nDays(Y.free)}</b> без нито един разход.</div>
+      <div class="rows"><div class="r"><span>Най-харчещ ден от седмицата</span><b>${WEEKDAYS[Y.topWd]}</b></div>${Y.big ? `<div class="r"><span>Най-голям разход</span><b>${money(Y.big.amount)} · ${esc(Y.big.merchant || cat(Y.big.categoryId)?.name || '')}</b></div>` : ''}</div>`]);
+  }
+  if (Y.funds.length) {
+    const grow = round2(Y.funds.reduce((a, x) => a + x.end - x.start, 0));
+    out.push(['s6', `<div class="tag-y">Спестявания</div><h3>Фондовете ${grow >= 0 ? 'пораснаха с' : 'намаляха с'}</h3><div class="huge">${money(Math.abs(grow))}</div>
+      <div class="rows">${Y.funds.slice(0, 5).map((x) => `<div class="r"><span>${esc(x.f.icon)} ${esc(x.f.name)}</span><b>${money(x.end)} · ${money(round2(x.end - x.start), true)}</b></div>`).join('')}</div>`]);
+  }
+  out.push(['s1', `<div class="tag-y">${y}</div><div class="grow"></div><h3 style="font-size:30px">${Y.partial ? 'Пълната картина —<br>в края на декември 🎆' : `Това беше ${y}.<br>Браво! 🎉`}</h3>
+    <div class="sub" style="margin-top:12px">${Y.partial ? 'Отвори пак „Годината в числа“ от Отчети, когато годината свърши.' : 'Успех и през следващата година!'}</div><div class="grow"></div><div class="hint2">Докосни, за да започнеш отначало</div>`]);
+  return out;
+}
+function openYear(y) {
+  const Y = yearStats(y);
+  if (!Y) { toast('Няма записи за тази година'); return; }
+  if (Y.tooEarly) { toast('Още е рано — върни се, когато има поне месец записи'); return; }
+  const slides = yearSlides(Y);
+  let i = 0;
+  const ov = document.createElement('div');
+  ov.className = 'story-ov';
+  const show = () => {
+    const [cls, html] = slides[i];
+    ov.innerHTML = `<div class="story ${cls}"><div class="bars">${slides.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div><button class="story-x" aria-label="Затвори">✕</button>${html}</div>`;
+  };
+  const close = () => { ov.remove(); document.removeEventListener('keydown', key); };
+  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') { i = (i + 1) % slides.length; show(); } else if (e.key === 'ArrowLeft') { i = Math.max(0, i - 1); show(); } };
+  ov.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target.closest('.story-x') || e.target === ov) { close(); return; }
+    const st = e.target.closest('.story'); if (!st) return;
+    const b = st.getBoundingClientRect();
+    if (e.clientX < b.left + b.width * 0.3) i = Math.max(0, i - 1); else i = (i + 1) % slides.length;
+    show();
+  });
+  document.addEventListener('keydown', key);
+  show();
+  document.body.appendChild(ov);
+}
+
+// ---------- Абонаменти: плащания към един и същ търговец всеки месец с почти еднаква сума ----------
+const normM = (s) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const prevYm = (k) => { const [y, m] = k.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+const median = (a) => { const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+function detectSubs() {
+  const memoS = M();
+  if (memoS.subs) return memoS.subs;
+  const T = today(), from = addDays(T, -400), g = new Map();
+  for (const t of S.transactions) {
+    if (t.type !== 'expense' || t.recurringId || t.fromOp || !(t.amount > 0) || t.date > T || t.date < from) continue;
+    const k = normM(t.merchant); if (!k) continue;
+    let x = g.get(k); if (!x) g.set(k, (x = { key: k, name: t.merchant.trim(), txs: [] }));
+    x.txs.push(t);
+  }
+  const recNames = (S.recurring || []).map((b) => normM(b.name)).filter((n) => n.length >= 3);
+  const out = [];
+  for (const x of g.values()) {
+    const last = x.txs.reduce((a, t) => (t.date > a.date || (t.date === a.date && (t.ts || 0) > (a.ts || 0)) ? t : a));
+    if (parseD(T) - parseD(last.date) > 40 * 86400000) continue; // вече не се плаща
+    const byM = new Map();
+    for (const t of x.txs) { const k = t.date.slice(0, 7); if (!byM.has(k)) byM.set(k, []); byM.get(k).push(t); }
+    const run = [];
+    for (let k = last.date.slice(0, 7); byM.has(k) && byM.get(k).length === 1; k = prevYm(k)) run.unshift(byM.get(k)[0]);
+    if (run.length < 3) continue;
+    const l3 = run.slice(-3), ref = median(l3.map((t) => t.amount));
+    if (l3.some((t) => Math.abs(t.amount - ref) > ref * 0.12)) continue;
+    const ds = l3.map((t) => Number(t.date.slice(8))), alt = ds.map((d) => (d < 15 ? d + 30 : d));
+    if (Math.min(Math.max(...ds) - Math.min(...ds), Math.max(...alt) - Math.min(...alt)) > 8) continue;
+    // Промяна в цената: от кой месец се плаща текущата сума и колко беше преди това (показва се до 3 месеца след промяната)
+    let j = run.length - 1;
+    while (j > 0 && Math.abs(run[j - 1].amount - last.amount) < 0.01) j--;
+    const prev = j > 0 ? run[j - 1].amount : last.amount, since = run[j].date.slice(0, 7);
+    const recent = run.length - j <= 3 && Math.abs(last.amount - prev) >= Math.max(0.3, prev * 0.02);
+    const tracked = recNames.some((n) => n === x.key || x.key.includes(n) || n.includes(x.key));
+    out.push({ key: x.key, name: x.name, n: run.length, amount: last.amount, prev, change: recent ? round2(last.amount - prev) : 0, since, day: Number(last.date.slice(8)), categoryId: last.categoryId, last, tracked });
+  }
+  memoS.subs = out.sort((a, b) => b.amount - a.amount);
+  return memoS.subs;
+}
+const newSubs = () => { const ign = S.settings.subsIgnored || []; return detectSubs().filter((x) => !x.tracked && !ign.includes(x.key)); };
+// Повтарящите се сметки (без кредитите) с последната известна сума
+function trackedBills() {
+  return (S.recurring || []).filter((b) => !b.loanId).map((b) => {
+    let amt = b.amount || 0;
+    if (!amt) { const t = S.transactions.filter((x) => x.recurringId === b.id && x.amount > 0).sort(byDateDesc)[0]; amt = t ? t.amount : 0; }
+    return { b, amt };
+  });
+}
+function subsHomeCard() {
+  if (UI.offset !== 0) return '';
+  const seen = S.settings.subsSeen || [], list = newSubs().filter((x) => !seen.includes(x.key));
+  if (!list.length) return '';
+  const n = list.length;
+  return `<div class="card subs-home"><div class="row between" style="gap:8px"><div><div class="t" style="font-weight:700">🔎 Намерих ${n === 1 ? '1 нов абонамент' : `${n} нови абонамента`}</div>
+      <div class="small muted">${list.slice(0, 3).map((x) => esc(x.name)).join(', ')}${n > 3 ? '…' : ''} — ${n === 1 ? 'плаща се всеки месец, но не е' : 'плащат се всеки месец, но не са'} в повтарящите се сметки.</div></div>
+    <span class="row" style="gap:6px"><button class="btn sm primary" data-action="subs-open">Виж</button><button class="icon-btn" data-action="subs-later" aria-label="По-късно" title="По-късно">✕</button></span></div></div>`;
+}
+function viewSubs() {
+  const all = detectSubs(), ign = S.settings.subsIgnored || [];
+  const fresh = all.filter((x) => !x.tracked && !ign.includes(x.key)), hidden = all.filter((x) => !x.tracked && ign.includes(x.key));
+  const bills = trackedBills();
+  const monthly = round2(fresh.reduce((a, x) => a + x.amount, 0) + bills.reduce((a, x) => a + x.amt, 0));
+  const incs = [1, 2, 3].map((i) => summary(periodRange(-i)).income).filter((v) => v > 0);
+  const inc = incs.length ? incs.reduce((a, v) => a + v, 0) / incs.length : 0;
+  const changes = all.filter((x) => x.change && !ign.includes(x.key));
+  const row = (x) => { const c = cat(x.categoryId) || { icon: '❔', color: '#475569' }; return `<li class="item">${badge(c.icon, c.color)}<div class="grow"><div class="t"><span class="new-dot"></span>${esc(x.name)}</div><div class="s"><span class="tag">${x.n} месеца подред</span> около ${x.day}-о число</div></div>
+    <div style="text-align:right"><div class="num">${money(x.amount)}</div><span class="row" style="gap:10px;justify-content:flex-end"><button class="link-btn small" data-action="subs-add" data-k="${esc(x.key)}">＋ Добави</button><button class="link-btn small muted" data-action="subs-ignore" data-k="${esc(x.key)}" title="Не е абонамент — скрий">Скрий</button></span></div></li>`; };
+  return `<div class="header"><a href="#/reports" class="link-btn" style="text-decoration:none">‹ Отчети</a></div><h1>Абонаменти</h1>
+    <div class="card"><div class="subs-total"><div><div class="small muted">Редовните плащания ти струват</div><div class="v num">${money(monthly)} <span class="small muted" style="font-weight:500">/ месец</span></div></div>
+      <div style="text-align:right"><div class="small muted">на година</div><div class="num" style="font-weight:700;font-size:18px">${money(monthly * 12)}</div></div></div>
+      ${inc > 0 ? `<div class="bar" style="margin-top:10px"><span style="width:${Math.min(100, (monthly / inc) * 100)}%"></span></div><div class="small muted" style="margin-top:4px">${Math.round((monthly / inc) * 1000) / 10}% от средния ти месечен приход</div>` : ''}
+      ${bills.some((x) => !x.amt) ? '<div class="hint" style="margin-bottom:0">Сметките без въведена сума още не са включени.</div>' : ''}</div>
+    <h2 class="muted" style="margin:18px 4px 6px;font-size:15px">Нови — открити в записите</h2>
+    ${fresh.length ? `<div class="card" style="padding:4px 14px"><ul class="list">${fresh.map(row).join('')}</ul></div><p class="hint">„Добави“ ги прави повтаряща се сметка: всеки месец ще се появяват сами и ще ти напомнят преди плащане.</p>` : '<p class="muted small">Няма нови. 👍</p>'}
+    ${changes.length ? `<div class="card"><h2 style="margin:0 0 6px">⚠️ Промяна в цената</h2>${changes.map((x) => `<p class="small" style="margin:4px 0">${esc(x.name)}: <b class="num">${money(x.prev)} → ${money(x.amount)}</b> от ${MONTHS[Number(x.since.slice(5)) - 1]} (${money(x.change, true)}/месец, ${money(x.change * 12, true)}/година)</p>`).join('')}</div>` : ''}
+    <h2 class="muted" style="margin:18px 4px 6px;font-size:15px">Вече в повтарящите се сметки</h2>
+    ${bills.length ? `<div class="card" style="padding:4px 14px"><ul class="list">${bills.map(({ b, amt }) => { const c = cat(b.categoryId) || { icon: '❔', color: '#475569' }; return `<li class="item" data-action="edit-rec" data-id="${b.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(b.name)}</div><div class="s">${b.day ? `на ${b.day}-о число` : 'без конкретен ден'}${b.amount ? '' : ' · сумата се мени'}</div></div>${amt ? `<span class="num">${money(amt)}</span>` : '<span class="nosum">без сума</span>'}</li>`; }).join('')}</ul></div>` : '<p class="muted small">Още няма. <a href="#/settings/recurring">Добави</a></p>'}
+    ${hidden.length ? `<p class="hint">Скрити: ${hidden.map((x) => esc(x.name)).join(', ')}. <button class="link-btn" data-action="subs-unhide">Покажи ги отново</button></p>` : ''}
+    <p class="hint">Откриват се сами от записите: един и същ търговец, по едно плащане на месец поне 3 месеца подред, със сума ±12% и около една и съща дата. Кредитите не влизат тук.</p>`;
+}
+function addSub(key) {
+  const x = detectSubs().find((s) => s.key === key);
+  if (!x) return;
+  S.recurring = S.recurring || [];
+  const b = { id: uid(), name: x.name, categoryId: x.categoryId, amount: x.amount, day: x.day };
+  S.recurring.push(b);
+  const cur = periodRange(0);
+  if (!S.recurringLast) S.recurringLast = cur.start;
+  if (inR(x.last.date, cur)) { x.last.id = `rec-${b.id}-${cur.start}`; x.last.recurringId = b.id; } // този месец вече е платен
+  else if (S.recurringLast >= cur.start) addRecurringTx(b, cur);
+  save(); render(); toast(`„${x.name}“ е добавен в повтарящите се сметки ✓`);
+}
+function reportsExtras() {
+  const ys = yearsWithData().slice(0, 3), T = today().slice(0, 4), nNew = newSubs().length;
+  return `<div class="grid-2 extras">
+    <div class="card"><h2 style="margin:0 0 2px">🎆 Годината в числа</h2><div class="small muted">Цялата година в няколко карти</div>
+      <div class="row wrap" style="gap:6px;margin-top:10px">${ys.length ? ys.map((y, i) => `<button class="btn sm ${i ? '' : 'primary'}" data-action="year-open" data-v="${y}">${y}${y === T ? ' досега' : ''}</button>`).join('') : '<span class="small muted">Още няма записи.</span>'}</div></div>
+    <div class="card" data-action="goto" data-href="#/subs" style="cursor:pointer"><div class="row between"><h2 style="margin:0 0 2px">🔎 Абонаменти</h2><span class="muted">›</span></div>
+      <div class="small muted">${nNew ? `<span class="new-dot"></span><b>${nNew === 1 ? '1 нов открит' : `${nNew} нови открити`}</b> · ` : ''}Колко струват редовните плащания и кои са поскъпнали</div></div>
+  </div>`;
+}
+
 // Тенденция по категория и таблица по месеци
 function trendCard(hist) {
   const cats = topCats('expense', true).map((c) => ({ c, tot: hist.reduce((a, h) => a + (h.byTop[c.id] || 0), 0) })).filter((x) => x.tot > 0).sort((a, b) => b.tot - a.tot);
@@ -1862,7 +2086,7 @@ function viewReports() {
       <div class="card"><div class="row between wrap" style="margin-bottom:10px"><h2 style="margin:0">Вноски по периоди</h2>${seg('report-months', String(N), [['6', '6 мес.'], ['12', '12 мес.']])}</div>
         ${barsSvg(hist, fundSeries)}</div>`;
   }
-  return `<h1>Отчети</h1>${periodBar(r)}
+  return `<h1>Отчети</h1>${reportsExtras()}${periodBar(r)}
     <div style="margin-top:12px"><div class="small muted" style="margin:0 0 4px 2px">Спестявания в отчета</div>${seg('report-mode', mode, [['separate', 'Отделно'], ['included', 'Включени'], ['only', 'Само тях']])}</div>
     ${body}`;
 }
@@ -2905,6 +3129,7 @@ function route() {
     html = viewEntries();
   } else if (seg1[0] === 'reports') { tab = 'reports'; html = viewReports(); }
   else if (seg1[0] === 'table') { tab = 'table'; html = viewTable(); }
+  else if (seg1[0] === 'subs') { tab = 'reports'; html = viewSubs(); }
   else if (seg1[0] === 'funds') { tab = 'funds'; html = viewFunds(); }
   else if (seg1[0] === 'fund') { tab = 'funds'; html = viewFund(seg1[1]); }
   else if (seg1[0] === 'invest') { tab = 'invest'; html = seg1[1] ? viewInvAsset(seg1[1]) : viewInvest(); }
@@ -3862,6 +4087,12 @@ document.addEventListener('click', (e) => {
     case 'bk-save': saveBackupPass(); break;
     case 'bk-open': unlockBackup(); break;
     case 'data-check': openDataCheck(); break;
+    case 'year-open': openYear(d.v); break;
+    case 'subs-open': location.hash = '#/subs'; break;
+    case 'subs-later': S.settings.subsSeen = [...new Set([...(S.settings.subsSeen || []), ...newSubs().map((x) => x.key)])]; save(); render(); break;
+    case 'subs-add': addSub(d.k); break;
+    case 'subs-ignore': S.settings.subsIgnored = [...new Set([...(S.settings.subsIgnored || []), d.k])]; save(); render(); toast('Скрит'); break;
+    case 'subs-unhide': S.settings.subsIgnored = []; save(); render(); break;
     case 'data-fix': fixData(); break;
     case 'go-search': UI.scope = 'all'; UI.showF = false; location.hash = '#/entries'; setTimeout(() => $('#search')?.focus(), 80); break;
     case 'restore': $('#restore-file').click(); break;
