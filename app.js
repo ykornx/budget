@@ -1680,8 +1680,8 @@ function donutSvg(slices, centerTop, centerBottom) {
     <text x="21" y="20" text-anchor="middle" style="font-size:3px;fill:var(--muted)">${esc(centerTop)}</text>
     <text x="21" y="25" text-anchor="middle" style="font-size:4.2px;font-weight:700;fill:var(--text)">${esc(centerBottom)}</text></svg>`;
 }
-function barsSvg(groups, series) {
-  const W = 640, H = 240, padL = 8, padB = 34, padT = 10;
+function barsSvg(groups, series, opt = {}) {
+  const W = 640, H = 240, padL = 8, padB = 34, padT = opt.labels ? 14 : 10;
   const max = Math.max(1, ...groups.flatMap((g) => series.map((s) => g[s.key] || 0)));
   const gw = (W - padL * 2) / groups.length;
   const bw = Math.min(30, (gw - 12) / series.length);
@@ -1693,6 +1693,11 @@ function barsSvg(groups, series) {
       const v = Math.max(0, g[s.key] || 0);
       const h = ((H - padB - padT) * v) / max;
       out += `<rect x="${x0 + si * (bw + 2)}" y="${H - padB - h}" width="${bw}" height="${Math.max(h, v > 0 ? 1 : 0)}" rx="3" fill="${s.color}"><title>${esc(g.label)} · ${s.label}: ${money(v)}</title></rect>`;
+      if (opt.labels && v > 0) { // сумата, завъртяна по дължината на колоната (вътре, ако се събира; иначе над нея)
+        const txt = Math.round(v).toLocaleString('bg-BG'), need = txt.length * 9 + 10, cx = x0 + si * (bw + 2) + bw / 2 + 5.5, inside = h >= need;
+        const y = inside ? H - padB - 6 : H - padB - h - 4;
+        out += `<text x="${cx}" y="${y}" transform="rotate(-90 ${cx} ${y})" text-anchor="start" style="font-size:16px;font-weight:600;fill:${inside ? '#fff' : 'var(--text)'}">${txt}</text>`;
+      }
     });
     out += `<text x="${padL + gi * gw + gw / 2}" y="${H - 6}" text-anchor="middle">${esc(g.label)}</text>`;
   });
@@ -1723,7 +1728,7 @@ function monthReview(r) {
   const mm = {};
   for (const t of txs) if (t.type === 'expense' && t.merchant) { const k = t.merchant.trim().toLowerCase(); (mm[k] ||= { name: t.merchant.trim(), sum: 0, n: 0 }); mm[k].sum += t.amount; mm[k].n++; }
   const merchants = Object.values(mm).sort((a, b) => b.sum - a.sum).slice(0, 5);
-  const big = txs.filter((t) => t.type === 'expense').sort((a, b) => b.amount - a.amount)[0];
+  const big = txs.filter((t) => t.type === 'expense' && t.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 3);
   const over = orderedCats('expense').filter((c) => c.limit > 0 && ((c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0) > c.limit);
   const ly = summary(periodRange(r.offset - 12));
   const noAmt = txs.filter((t) => !t.amount).length;
@@ -1737,7 +1742,7 @@ function reviewCard(r) {
   const kpi = (k, v, cls, extra = '') => `<div class="kpi"><div class="k">${k}</div><div class="v num ${cls}">${v}</div>${extra}</div>`;
   const points = [];
   if (R.over.length) points.push(`⚠️ Превишени лимити: ${R.over.map((c) => `<b>${esc(c.name)}</b>`).join(', ')}`);
-  if (R.big) points.push(`💸 Най-голям разход: <b>${money(R.big.amount)}</b> — ${esc(R.big.merchant || catName(R.big.categoryId))} (${dmy(R.big.date)})`);
+  if (R.big.length) points.push(`💸 ${R.big.length > 1 ? `Най-големите ${R.big.length} разхода` : 'Най-голям разход'}:${R.big.map((t) => `<div class="xrow" data-action="edit-entry" data-id="${t.id}" style="cursor:pointer;padding-left:22px"><span>${esc(t.merchant || catName(t.categoryId))} <span class="small muted">${dmy(t.date)}</span></span><b class="num">${money(t.amount)}</b></div>`).join('')}`);
   if (R.ly.expense > 0) points.push(`📅 Същият месец миналата година: разходи ${money(R.ly.expense)} (${pctNum((s.expense - R.ly.expense) / R.ly.expense)})`);
   if (R.noAmt) points.push(`✏️ ${R.noAmt} запис(а) без сума — <a href="#/entries">допълни ги</a>`);
   return `<div class="card review"><h2>Преглед — ${esc(r.label)}</h2>
@@ -1745,8 +1750,7 @@ function reviewCard(r) {
       ${kpi('Спестени', R.rate !== null ? Math.round(R.rate * 100) + '%' : '—', 'sav', R.avgRate !== null && R.rate !== null ? `<div class="delta muted">средно ${Math.round(R.avgRate * 100)}%</div>` : '')}</div>
     ${R.dev.length ? `<h3>Спрямо обичайното${R.prevN < 6 ? ` <span class="small muted">(средно за ${R.prevN} мес.)</span>` : ''}</h3>${R.dev.map((x) => `<div class="xrow" data-action="goto" data-href="#/entries?cat=${x.c.id}" style="cursor:pointer"><span>${esc(x.c.icon)} ${esc(x.c.name)} <span class="small muted">${money(x.cur)} при средно ${money(x.a)}</span></span><span class="num ${x.diff > 0 ? 'neg' : 'pos'}">${x.diff > 0 ? '▲' : '▼'} ${money(Math.abs(x.diff))}${x.a ? ` (${pctNum(x.diff / x.a)})` : ''}</span></div>`).join('')}`
       : R.prevN ? `<p class="small muted">Няма категории със съществена разлика спрямо средното. 👍</p>` : `<p class="small muted">Сравнението със средното ще се появи, щом има поне един предходен месец с данни.</p>`}
-    ${R.merchants.length ? `<h3>Къде отидоха парите</h3>${R.merchants.map((m) => `<div class="xrow"><span>${esc(m.name)} <span class="small muted">${m.n}×</span></span><span class="num">${money(round2(m.sum))}</span></div>`).join('')}` : ''}
-    ${points.length ? `<div class="review-pts">${points.map((p) => `<div>${p}</div>`).join('')}</div>` : ''}</div>`;
+   ${points.length ? `<div class="review-pts">${points.map((p) => `<div>${p}</div>`).join('')}</div>` : ''}</div>`;
 }
 // Карта на Начало в първите дни на месеца
 function reviewHomeCard() {
@@ -1989,7 +1993,7 @@ function trendCard(hist) {
   const avg = groups.reduce((a, g) => a + g.v, 0) / groups.length;
   return `<div class="card"><div class="row between wrap" style="margin-bottom:10px;gap:8px"><h2 style="margin:0">Тенденция по категория</h2>
       <select class="input" data-change="trend-cat" style="width:auto;max-width:60%">${cats.map((x) => `<option value="${x.c.id}" ${x.c.id === sel.id ? 'selected' : ''}>${esc(x.c.icon)} ${esc(x.c.name)}</option>`).join('')}</select></div>
-    ${barsSvg(groups, [{ key: 'v', label: sel.name, color: sel.color || cssVar('--expense') }])}
+    ${barsSvg(groups, [{ key: 'v', label: sel.name, color: sel.color || cssVar('--expense') }], { labels: true })}
     <div class="small muted">Средно на месец: <b class="num">${money(avg)}</b>${sel.limit ? ` · лимит ${money(sel.limit)}` : ''}</div></div>`;
 }
 function monthsTable(hist) {
@@ -2086,9 +2090,10 @@ function viewReports() {
       <div class="card"><div class="row between wrap" style="margin-bottom:10px"><h2 style="margin:0">Вноски по периоди</h2>${seg('report-months', String(N), [['6', '6 мес.'], ['12', '12 мес.']])}</div>
         ${barsSvg(hist, fundSeries)}</div>`;
   }
-  return `<h1>Отчети</h1>${reportsExtras()}${periodBar(r)}
+  return `<h1>Отчети</h1>${periodBar(r)}
     <div style="margin-top:12px"><div class="small muted" style="margin:0 0 4px 2px">Спестявания в отчета</div>${seg('report-mode', mode, [['separate', 'Отделно'], ['included', 'Включени'], ['only', 'Само тях']])}</div>
-    ${body}`;
+    ${body}
+    ${reportsExtras()}`;
 }
 
 function viewFunds() {
