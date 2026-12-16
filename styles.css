@@ -559,3 +559,19 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 /* ---- Очаквани приходи ---- */
 .xrow.pend { opacity: .6; font-style: italic; }
 .exp-remind b { color: inherit; }
+
+/* ---- Цветни бутони за избор (v42) ---- */
+.seg { border: 1px solid var(--border); }
+.seg button { color: var(--text); opacity: .75; }
+.seg button.on { opacity: 1; background: #0f766e; color: #fff; box-shadow: 0 2px 6px rgba(15,118,110,.35); }
+.seg button.on[data-v="expense"], .seg button.on[data-v="out"] { background: #ea580c; box-shadow: 0 2px 6px rgba(234,88,12,.35); }
+.seg button.on[data-v="income"], .seg button.on[data-v="in"], .seg button.on[data-v="buy"] { background: #16a34a; box-shadow: 0 2px 6px rgba(22,163,74,.35); }
+.seg button.on[data-v="fund"], .seg button.on[data-v="savings"], .seg button.on[data-v="included"], .seg button.on[data-v="only"] { background: #2563eb; box-shadow: 0 2px 6px rgba(37,99,235,.35); }
+.seg button.on[data-v="separate"] { background: #7c3aed; box-shadow: 0 2px 6px rgba(124,58,237,.35); }
+.seg button.on[data-v="sell"], .seg button.on[data-v="liab"] { background: #dc2626; box-shadow: 0 2px 6px rgba(220,38,38,.35); }
+.chip.on { background: #0f766e; border-color: #0f766e; color: #fff; }
+.chip.on .muted { color: rgba(255,255,255,.85); }
+.cat-opt.on { border-width: 2px; }
+.hero .seg { border-color: rgba(255,255,255,.3); }
+.hero .seg button { color: #fff; }
+.hero .seg button.on { color: #fff; border: 1px solid rgba(255,255,255,.8); }
