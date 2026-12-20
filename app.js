@@ -261,10 +261,73 @@ function normalizeData(d) {
   return { ...base, ...d, settings: { ...base.settings, ...d.settings }, funds: d.funds || [], fundOps: d.fundOps || [], templates: d.templates || [], rules: d.rules || {} };
 }
 
+// ---------- Сливане на данните от две устройства ----------
+// Тристранно сливане спрямо последно синхронизираната версия (base): каквото е променено само на едното
+// устройство, се взима от него; новите записи от двете страни се пазят; изтритото на едното (и непроменено
+// на другото) се маха. При промяна на едно и също поле и на двете — печели по-новото устройство.
+// Без base (първо сливане след обновяването) — обединение: нищо не се губи, но изтрито може да се върне.
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function deq(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => deq(x, b[i]));
+  const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => deq(a[k], b[k]));
+}
+const idArr = (...xs) => xs.some((a) => Array.isArray(a) && a.length) && xs.every((a) => a == null || (Array.isArray(a) && a.every((x) => isObj(x) && x.id != null)));
+function merge3(base, loc, rem, preferLoc) {
+  if (deq(loc, rem)) return loc;
+  if (base !== undefined && deq(loc, base)) return rem;
+  if (base !== undefined && deq(rem, base)) return loc;
+  if (loc === undefined) return rem; // изтрито тук, но променено там — пазим
+  if (rem === undefined) return loc;
+  if (idArr(base, loc, rem) && Array.isArray(loc) && Array.isArray(rem)) return mergeById(Array.isArray(base) ? base : [], loc, rem, preferLoc);
+  if (isObj(loc) && isObj(rem)) {
+    const out = {}, b = isObj(base) ? base : {};
+    for (const k of new Set([...Object.keys(loc), ...Object.keys(rem)])) {
+      const v = merge3(b[k], loc[k], rem[k], preferLoc);
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  return preferLoc ? loc : rem;
+}
+function mergeById(base, loc, rem, preferLoc) {
+  const B = new Map(base.map((x) => [x.id, x])), L = new Map(loc.map((x) => [x.id, x])), R = new Map(rem.map((x) => [x.id, x]));
+  const one = (id) => merge3(B.get(id), L.get(id), R.get(id), preferLoc);
+  // новите от другото устройство влизат след записа, след който са били там (за да се пази подредбата)
+  const after = new Map(); let anchor = null;
+  for (const r of rem) {
+    if (L.has(r.id)) { anchor = r.id; continue; }
+    const v = one(r.id);
+    if (v === undefined) continue;
+    if (!after.has(anchor)) after.set(anchor, []);
+    after.get(anchor).push(v);
+  }
+  const out = [...(after.get(null) || [])];
+  for (const l of loc) {
+    const v = one(l.id);
+    if (v !== undefined) out.push(v);
+    out.push(...(after.get(l.id) || []));
+  }
+  return out;
+}
+function mergeData(base, loc, rem) {
+  const preferLoc = (loc.updatedAt || 0) >= (rem.updatedAt || 0);
+  const out = merge3(base == null ? undefined : base, loc, rem, preferLoc);
+  out.updatedAt = Math.max(loc.updatedAt || 0, rem.updatedAt || 0);
+  return out;
+}
+
 // ---------- Синхронизация през GitHub Gist (само криптирани данни) ----------
 const GIST_FILE = 'budget-data.json';
 const Sync = {
   cfg: null, token: null, busy: false, again: false, status: '', lastOk: 0, timer: null,
+  base: null, // последната версия, която е и тук, и в GitHub (за сливането)
+  async setBase(obj) {
+    this.base = obj ? JSON.parse(JSON.stringify(obj)) : null;
+    try { await Store.set('syncbase', this.base && Lock.key ? await Lock.encrypt(this.base) : null); } catch {}
+  },
   get on() { return !!(Lock.key && this.token && this.cfg?.gistId); },
   get dirty() { return (S?.updatedAt || 0) > (this.cfg?.baseTs || 0); },
   async api(path, opts = {}) {
@@ -303,6 +366,7 @@ const Sync = {
     if (!c || !Lock.key) return;
     try { this.token = await Lock.decryptRaw(c.tok); this.cfg = { gistId: c.gistId, baseTs: c.baseTs || 0 }; this.lastOk = c.last || 0; }
     catch { this.cfg = null; this.token = null; }
+    try { const b = await Store.get('syncbase'); this.base = b ? await Lock.decrypt(b, Lock.key) : null; } catch { this.base = null; }
   },
   // Веднъж на ден (при отваряне или връщане в приложението): пълна проверка и качване/сваляне на промените.
   async daily() {
@@ -319,7 +383,7 @@ const Sync = {
     const k = ymd(d);
     return k === today() ? `днес в ${t}` : k === addDays(today(), -1) ? `вчера в ${t}` : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} в ${t}`;
   },
-  async disconnect() { this.cfg = null; this.token = null; this.status = ''; clearTimeout(this.timer); await Store.set('sync', null); },
+  async disconnect() { this.cfg = null; this.token = null; this.status = ''; clearTimeout(this.timer); await Store.set('sync', null); await this.setBase(null); },
   schedule() {
     if (!this.on) return;
     clearTimeout(this.timer);
@@ -329,6 +393,7 @@ const Sync = {
   async pull(manual) {
     if (!this.on) return;
     if (this.busy) { this.again = true; return; }
+    if (F && !manual) return; // докато е отворен формуляр, не пипаме данните — следващата проверка е след 2 мин.
     this.busy = true;
     try {
       const rec = await this.readGist(this.cfg.gistId);
@@ -336,13 +401,24 @@ const Sync = {
         let data;
         try { data = await Lock.decrypt(rec, Lock.key); }
         catch { throw new Error('Данните в GitHub са с друга парола. Прекъсни и свържи синхронизацията отново.'); }
-        if (this.dirty && !confirm('Данните са променяни и на друго устройство.\n\nOK — вземи данните от GitHub (промените на това устройство ще се загубят)\nОтказ — запази данните от това устройство и ги качи в GitHub')) {
+        if (this.dirty && (S.updatedAt || 0) === (rec.ts || 0)) {
+          // Това е нашето последно качване (потвърждението не е стигнало, напр. приложението е затворено) — нищо ново.
           this.cfg.baseTs = rec.ts;
-          S.updatedAt = Math.max(Date.now(), rec.ts + 1);
+          await this.setBase(data);
+        } else if (this.dirty) {
+          // Променяно и тук, и на другото устройство — сливаме.
+          closeSheet();
+          S = normalizeData(mergeData(this.base, S, data));
+          this.cfg.baseTs = rec.ts;
+          await this.setBase(data);
+          S.updatedAt = Math.max(Date.now(), rec.ts + 1); // обединеното се качва веднага след това
+          dropMemo(); await flushSave(); applyTheme(); render();
+          toast('🔄 Промените от двете устройства са обединени');
         } else {
           closeSheet();
           S = normalizeData(data); this.cfg.baseTs = rec.ts;
-          await flushSave(); applyTheme(); render();
+          await this.setBase(data);
+          dropMemo(); await flushSave(); applyTheme(); render();
           if (!manual) toast('Данните са обновени от другото устройство');
         }
       }
@@ -362,10 +438,12 @@ const Sync = {
       const remote = await this.readGist(this.cfg.gistId);
       if ((remote.ts || 0) > (this.cfg.baseTs || 0)) needPull = true;
       else {
-        const rec = await this.record();
+        const snap = JSON.parse(JSON.stringify(S));
+        const rec = { ...(await Lock.encrypt(snap)), ts: snap.updatedAt || 0 };
         await this.api('/gists/' + this.cfg.gistId, { method: 'PATCH', body: JSON.stringify({ files: { [GIST_FILE]: { content: JSON.stringify(rec) } } }) });
         this.cfg.baseTs = rec.ts;
         await this.saveCfg();
+        await this.setBase(snap);
         this.setStatus('');
       }
     } catch (e) { this.setStatus(e.message); }
@@ -4425,6 +4503,7 @@ async function saveSync() {
         S = normalizeData(r.data);
         Sync.cfg = { gistId, baseTs: rec.ts || 0 };
         await flushSave();
+        await Sync.setBase(S);
       } else if (confirm(`Да запиша ли данните от ТОВА устройство (${m} записа) в GitHub? Данните там (${n} записа) ще бъдат заменени.`)) {
         Sync.cfg = { gistId, baseTs: rec.ts || 0 };
         S.updatedAt = Math.max(Date.now(), (rec.ts || 0) + 1);
@@ -4436,6 +4515,7 @@ async function saveSync() {
       const rec = await Sync.record();
       const g = await Sync.api('/gists', { method: 'POST', body: JSON.stringify({ description: 'Семеен бюджет — криптирани данни', public: false, files: { [GIST_FILE]: { content: JSON.stringify(rec) } } }) });
       Sync.cfg = { gistId: g.id, baseTs: rec.ts };
+      await Sync.setBase(S);
     }
     await Sync.saveCfg();
     Sync.setStatus('');
@@ -4482,7 +4562,7 @@ async function saveAuth() {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   Lock.key = await Lock.derive(user, p1, salt, Lock.iter); Lock.salt = salt;
   if (S.settings.lockMin == null) S.settings.lockMin = 5;
-  if (Sync.cfg) { await Sync.saveCfg(); save(); } // качва данните, криптирани с новата парола
+  if (Sync.cfg) { await Sync.saveCfg(); await Sync.setBase(Sync.base); save(); } // качва данните, криптирани с новата парола
   await flushSave();
   closeSheet(); render(); toast(m === 'on' ? 'Входът с парола е включен ✓' : 'Паролата е сменена ✓');
 }
