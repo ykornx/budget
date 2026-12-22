@@ -443,6 +443,9 @@ body.locked #app, body.locked #sheet-root { display: none; }
 .cal-d .dots i, .cal-leg i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; }
 i.inc { background: var(--income); }
 i.soon { background: var(--warn); }
+i.dep { background: var(--savings); }
+.cal.incm .cal-d { background: color-mix(in srgb, var(--income) var(--h, 0%), var(--surface)); }
+.cal.incm .cal-leg i.sw { background: linear-gradient(90deg, var(--surface-2), color-mix(in srgb, var(--income) 50%, var(--surface))); }
 .cal-leg { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
 .cal-leg span { display: inline-flex; gap: 5px; align-items: center; }
 .cal-leg i.sw { width: 22px; height: 9px; border-radius: 3px; background: linear-gradient(90deg, var(--surface-2), color-mix(in srgb, var(--expense) 50%, var(--surface))); }
@@ -575,3 +578,10 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 .hero .seg { border-color: rgba(255,255,255,.3); }
 .hero .seg button { color: #fff; }
 .hero .seg button.on { color: #fff; border: 1px solid rgba(255,255,255,.8); }
+
+/* ---- Обща сума при търсене в Записи (v45) ---- */
+.found { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 2px solid var(--accent); background: var(--accent-soft); }
+.found .grow { min-width: 0; }
+.found .fc { font-weight: 700; overflow-wrap: anywhere; }
+.found .fs { flex: none; text-align: right; }
+.found .fs b { font-size: 20px; white-space: nowrap; }

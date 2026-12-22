@@ -1648,12 +1648,32 @@ function filteredRecords() {
     return true;
   });
 }
-function entriesTotals(list) {
+// Сборове на намереното. При избрана категория от разделен запис се брои само нейната част.
+function sumFound(list) {
   let inc = 0, exp = 0, sav = 0;
   for (const x of list) {
-    if (x.kind === 'fund') sav += x.type === 'deposit' ? x.amount : -x.amount;
-    else if (x.type === 'income') inc += x.amount; else exp += x.amount;
+    if (x.kind === 'fund') { sav += x.type === 'deposit' ? x.amount : -x.amount; continue; }
+    const a = UI.cat ? parts(x).reduce((s, p) => s + (inCat(p.categoryId, UI.cat) ? p.amount : 0), 0) : x.amount;
+    if (x.type === 'income') inc += a; else exp += a;
   }
+  return { inc: round2(inc), exp: round2(exp), sav: round2(sav) };
+}
+// Карта с общата сума над списъка — само при търсене, избрана категория/фонд или граници на сумата.
+function foundCard(list) {
+  const q = UI.search.trim(), min = UI.minA.trim(), max = UI.maxA.trim();
+  if (!list.length || !(q || UI.cat || min || max)) return '';
+  const t = sumFound(list), has = (f) => list.some(f);
+  const rows = [
+    has((x) => x.kind === 'tx' && x.type !== 'income') && ['Разходи', 'neg', t.exp],
+    has((x) => x.kind === 'tx' && x.type === 'income') && ['Приходи', 'pos', t.inc],
+    has((x) => x.kind === 'fund') && ['Спестени', 'sav', t.sav],
+  ].filter(Boolean);
+  const crit = [q && `„${q}“`, UI.cat && (cat(UI.cat) ? catName(UI.cat) : fundName(UI.cat)), min && `от ${min} €`, max && `до ${max} €`].filter(Boolean).join(' · ');
+  return `<div class="card found"><div class="grow"><div class="fc">${esc(crit)}</div><div class="small muted">${esc(entriesRange().label)} · ${list.length} ${list.length === 1 ? 'запис' : 'записа'}</div></div>
+    <div class="fs">${rows.map(([k, c, v]) => `<div><span class="small muted">${rows.length > 1 ? k : `Общо ${k.toLowerCase()}`}</span> <b class="num ${c}">${money(v)}</b></div>`).join('')}</div></div>`;
+}
+function entriesTotals(list) {
+  const { inc, exp, sav } = sumFound(list);
   let more = '';
   if (UI.search.trim() && UI.scope !== 'all') { const sc = UI.scope; UI.scope = 'all'; const n = filteredRecords().length; UI.scope = sc; if (n > list.length) more = `<div class="small muted" style="margin-top:6px">Още ${n - list.length} извън избрания период. <button type="button" class="link-btn small" data-action="ent-scope" data-v="all">Търси във всички записи</button></div>`; }
   return `<div class="row wrap small muted" style="gap:14px;margin-top:10px"><span>${list.length} записа</span><span class="pos">+${money(inc)}</span><span class="neg">−${money(exp)}</span>${sav ? `<span class="sav">спест. ${money(sav)}</span>` : ''}</div>` + more;
@@ -1678,7 +1698,8 @@ function catChips(r) {
     groups.filter(([, chips]) => chips.length).map(([label, chips]) => `${label ? `<div class="small muted" style="margin:10px 0 0 2px;font-weight:600">${label}</div>` : ''}<div class="chips">${chips.join('')}</div>`).join('');
 }
 // Календарът е за избрания месец; при търсене във „Всички записи“ / „От – до“ остава списъкът.
-function entriesBody(list) {
+function entriesBody(list) { return foundCard(list) + entriesView(list); }
+function entriesView(list) {
   if (S.settings.entView !== 'cal') return groupedList(list);
   if (UI.scope !== 'period') return `<p class="hint">Календарът е за един месец — при търсене в повече месеци записите са като списък.</p>${groupedList(list)}`;
   return calendarView(list, periodRange(UI.offset));
@@ -1686,34 +1707,41 @@ function entriesBody(list) {
 function calendarView(list, r) {
   const T = today(), days = {};
   for (const x of list) {
-    const d = (days[x.date] = days[x.date] || { exp: 0, inc: 0, n: 0 });
+    const d = (days[x.date] = days[x.date] || { exp: 0, inc: 0, dep: 0, n: 0 });
     d.n++;
     if (x.kind === 'tx') { if (x.type === 'income') d.inc += x.amount; else d.exp += x.amount; }
+    else if (x.kind === 'fund' && x.type === 'deposit') d.dep += x.amount;
   }
+  // При филтър „Приходи“ клетките се оцветяват в зелено по сумата на приходите, иначе — в оранжево по разходите.
+  const incMode = UI.filter === 'income', key = incMode ? 'inc' : 'exp';
   const dates = []; for (let d = r.start; d < r.end; d = addDays(d, 1)) dates.push(d);
-  const max = Math.max(1, ...dates.map((d) => days[d]?.exp || 0));
+  const max = Math.max(1, ...dates.map((d) => days[d]?.[key] || 0));
   if (!UI.calDay || !inR(UI.calDay, r)) UI.calDay = inR(T, r) ? T : '';
   const lead = (parseD(r.start).getDay() + 6) % 7; // седмицата започва в понеделник
   const short = (v) => (v >= 1000 ? (v / 1000).toFixed(1).replace('.', ',') + 'х' : String(Math.round(v)));
   const cells = dates.map((d) => {
-    const x = days[d], dt = parseD(d), lvl = x?.exp ? Math.round(8 + (x.exp / max) * 42) : 0;
+    const x = days[d], dt = parseD(d), v = x?.[key] || 0, lvl = v ? Math.round(8 + (v / max) * 42) : 0;
     const cls = ['cal-d', d === T ? 'today' : '', d > T ? 'fut' : '', d === UI.calDay ? 'sel' : ''].filter(Boolean).join(' ');
     return `<button type="button" class="${cls}" data-action="cal-day" data-v="${d}"${lvl ? ` style="--h:${lvl}%"` : ''}>
       <span class="dn">${dt.getDate()}${dt.getDate() === 1 || d === r.start ? ` <small>${MONTHS_S[dt.getMonth()]}</small>` : ''}</span>
-      ${x?.exp ? `<span class="da num"><span class="full">${money(x.exp)}</span><span class="short">${short(x.exp)}</span></span>` : ''}
-      <span class="dots">${x?.inc ? '<i class="inc"></i>' : ''}${d > T && x ? '<i class="soon"></i>' : ''}</span></button>`;
+      ${v ? `<span class="da num"><span class="full">${money(v)}</span><span class="short">${short(v)}</span></span>` : ''}
+      <span class="dots">${x?.inc && !incMode ? '<i class="inc"></i>' : ''}${x?.dep ? '<i class="dep"></i>' : ''}${d > T && x ? '<i class="soon"></i>' : ''}</span></button>`;
   }).join('');
   let exp = 0, inc = 0; for (const d of dates) { exp += days[d]?.exp || 0; inc += days[d]?.inc || 0; }
   const past = dates.filter((d) => d <= T), free = past.filter((d) => !days[d]?.exp).length;
   const avg = past.length ? past.reduce((a, d) => a + (days[d]?.exp || 0), 0) / past.length : 0; // предстоящите не влизат
-  const topDays = dates.filter((d) => days[d]?.exp).sort((a, b) => days[b].exp - days[a].exp).slice(0, 3);
+  const topDays = dates.filter((d) => days[d]?.[key]).sort((a, b) => days[b][key] - days[a][key]).slice(0, 3);
+  const incDays = dates.filter((d) => days[d]?.inc).length;
   const sel = UI.calDay ? list.filter((x) => x.date === UI.calDay) : [];
-  return `<div class="cal-wrap"><div class="card cal">
+  const hasDep = dates.some((d) => days[d]?.dep);
+  return `<div class="cal-wrap"><div class="card cal${incMode ? ' incm' : ''}">
       <div class="cal-g cal-h">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'].map((w) => `<span>${w}</span>`).join('')}</div>
       <div class="cal-g">${'<span></span>'.repeat(lead)}${cells}</div>
-      <div class="cal-leg small muted"><span><i class="sw"></i> по-тъмно = повече разходи</span><span><i class="inc"></i> приход</span><span><i class="soon"></i> предстоящо</span></div>
-      <div class="kpis"><div class="kpi"><div class="k">Разходи</div><div class="v num neg">${money(exp)}</div></div><div class="kpi"><div class="k">Средно на ден</div><div class="v num">${money(avg)}</div></div><div class="kpi"><div class="k">Дни без харчене</div><div class="v">${free}</div></div></div>
-      ${topDays.length ? `<div class="small muted" style="margin-top:10px">Най-скъпи дни: ${topDays.map((d) => `<button type="button" class="link-btn small" data-action="cal-day" data-v="${d}">${parseD(d).getDate()} ${MONTHS_S[parseD(d).getMonth()]} · ${money(days[d].exp)}</button>`).join(' ')}</div>` : ''}
+      <div class="cal-leg small muted"><span><i class="sw"></i> по-тъмно = ${incMode ? 'повече приходи' : 'повече разходи'}</span>${incMode ? '' : '<span><i class="inc"></i> приход</span>'}${hasDep ? '<span><i class="dep"></i> вноска във фонд</span>' : ''}<span><i class="soon"></i> предстоящо</span></div>
+      ${incMode
+        ? `<div class="kpis"><div class="kpi"><div class="k">Приходи</div><div class="v num pos">${money(inc)}</div></div><div class="kpi"><div class="k">Дни с приход</div><div class="v">${incDays}</div></div><div class="kpi"><div class="k">Най-голям ден</div><div class="v num">${topDays.length ? money(days[topDays[0]].inc) : '—'}</div></div></div>`
+        : `<div class="kpis"><div class="kpi"><div class="k">Разходи</div><div class="v num neg">${money(exp)}</div></div><div class="kpi"><div class="k">Средно на ден</div><div class="v num">${money(avg)}</div></div><div class="kpi"><div class="k">Дни без харчене</div><div class="v">${free}</div></div></div>`}
+      ${topDays.length ? `<div class="small muted" style="margin-top:10px">${incMode ? 'Най-големи приходи' : 'Най-скъпи дни'}: ${topDays.map((d) => `<button type="button" class="link-btn small" data-action="cal-day" data-v="${d}">${parseD(d).getDate()} ${MONTHS_S[parseD(d).getMonth()]} · ${money(days[d][key])}</button>`).join(' ')}</div>` : ''}
     </div>
     <div class="cal-day">${UI.calDay ? (sel.length ? groupedList(sel) : `<div class="day-head"><span>${dayLabel(UI.calDay)}</span></div><div class="card">${empty('🌿', 'Няма записи за този ден.')}<button class="btn block" data-action="cal-add" data-v="${UI.calDay}">＋ Запис за този ден</button></div>`) : `<p class="hint">Докосни ден, за да видиш записите му.</p>`}</div></div>`;
 }
