@@ -1409,7 +1409,6 @@ function viewHome() {
       </div>
       ${billsCard()}
       ${subsHomeCard()}
-      ${forecastCard(r, s)}
       ${quickChips()}
       ${balancesCard(r, s)}
       <div class="grid-2">
@@ -1442,7 +1441,6 @@ function viewHome() {
     </div>
     ${billsCard()}
     ${subsHomeCard()}
-    ${forecastCard(r, s)}
     ${balancesCard(r, s)}
     <div class="grid-2">
       <div class="card"><h2>Лимити</h2>${limitsHtml}</div>
@@ -1469,40 +1467,6 @@ function quickChips() {
     ${top.length ? '' : '<p class="hint">Тук ще се появят най-честите ти разходи, за да ги въвеждаш с едно докосване.</p>'}</div>`;
 }
 
-// Прогноза до края на текущия период: ежедневните разходи досега (без повтарящите се сметки и разходите от фондове),
-// разтеглени до края на месеца, плюс вече въведените предстоящи записи, сметките без сума (по миналия месец) и очакваните приходи.
-function forecast(r, s) {
-  if (r.offset !== 0 || (!s.income && !s.expense)) return null;
-  const T = today(), start = parseD(r.start);
-  const total = Math.round((parseD(r.end) - start) / 86400000), elapsed = Math.round((parseD(T) - start) / 86400000) + 1, left = total - elapsed;
-  if (elapsed < 3 || left <= 0) return null;
-  const txs = txIn(r).filter((t) => inR(t.date, r));
-  let daily = 0, upcoming = 0, unpaid = 0;
-  const prevR = periodRange(-1), prev = txIn(prevR).filter((t) => t.recurringId && inR(t.date, prevR));
-  for (const t of txs) {
-    if (t.type !== 'expense') continue;
-    if (t.date > T) upcoming += t.amount;
-    else if (!t.recurringId && !t.fromOp) daily += t.amount;
-    if (t.recurringId && !t.amount) unpaid += prev.find((x) => x.recurringId === t.recurringId)?.amount || 0;
-  }
-  const pace = daily / elapsed;
-  const got = (c) => (c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0;
-  const expInc = orderedCats('income').filter((c) => c.expected > 0).reduce((a, c) => a + Math.max(0, c.expected - got(c)), 0) + expInPeriod(r).reduce((a, x) => a + x.amount, 0);
-  const free = round2(s.income + expInc - (s.expense + pace * left + unpaid) - s.savings);
-  return { free, pace, left, upcoming: round2(upcoming), unpaid: round2(unpaid), expInc: round2(expInc) };
-}
-function forecastCard(r, s) {
-  const f = forecast(r, s);
-  if (!f) return '';
-  const bits = [`ежедневни разходи по ${money(f.pace)} на ден още ${f.left} ${f.left === 1 ? 'ден' : 'дни'}`];
-  if (f.upcoming) bits.push(`въведени предстоящи ${money(f.upcoming)}`);
-  if (f.unpaid) bits.push(`сметки без сума ~${money(f.unpaid)} (колкото миналия месец)`);
-  if (f.expInc) bits.push(`очакван приход ${money(f.expInc)}`);
-  return `<div class="card forecast"><div class="row between" style="gap:10px"><div><h2 style="margin:0">📈 Прогноза до края на месеца</h2>
-      <div class="small muted" style="margin-top:2px">${f.free >= 0 ? 'При това темпо ще ти останат около' : 'При това темпо ще надхвърлиш приходите с около'}</div></div>
-      <div class="fc-v num ${f.free >= 0 ? 'pos' : 'neg'}">${money(Math.abs(f.free))}</div></div>
-    <p class="hint" style="margin-bottom:0">Сметнато с ${bits.join(', ')}.</p></div>`;
-}
 // Напомняне: повтарящите се сметки от текущия месец, които са без сума (неплатени) или наближават (до 5 дни).
 function upcomingBills() {
   const r = periodRange(0), T = today(), lim = addDays(T, 5);
@@ -1547,7 +1511,7 @@ function expectedCard(r, s) {
       <div style="text-align:right"><div class="num pos">${money(x.amount)}</div><button class="link-btn small" data-action="exp-got" data-id="${x.id}">✓ Получен</button></div></li>`; }).join('')}</ul>` : '';
   return `<div class="card expected"><div class="row between"><h2 style="margin:0">Очаквани приходи</h2>${cur ? '<button class="btn sm" data-action="exp-new">＋ Очакван приход</button>' : ''}</div>
     ${regHtml}${regular.length && once.length ? '<div class="small muted" style="margin:14px 0 0;font-weight:600">Еднократни</div>' : ''}${onceHtml}
-    ${!regular.length && !once.length ? '<p class="small muted" style="margin:8px 0 0">Добави очакван приход — бонус, връщане на данък, пари, които ти дължат. Виждаш го тук и в прогнозата, но не влиза в сумите, докато не го отбележиш като получен.</p>' : ''}
+    ${!regular.length && !once.length ? '<p class="small muted" style="margin:8px 0 0">Добави очакван приход — бонус, връщане на данък, пари, които ти дължат. Виждаш го тук, но не влиза в сумите, докато не го отбележиш като получен.</p>' : ''}
     ${cur && !regular.length ? '<p class="hint" style="margin-bottom:0">За редовни приходи (заплата) задай „Очаквана месечна сума“ в <button class="link-btn" data-action="exp-cats">категорията</button>.</p>' : ''}</div>`;
 }
 // Напомняне: еднократен очакван приход, който закъснява с повече от месец и още не е отбелязан като получен

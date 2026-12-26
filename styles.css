@@ -508,7 +508,7 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 .check-list { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.45; }
 .check-list li { margin: 3px 0; }
 .tag.late { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
-.forecast .fc-v { font-size: 22px; font-weight: 700; white-space: nowrap; }.header .btn.sm { white-space: nowrap; }
+.header .btn.sm { white-space: nowrap; }
 @media (max-width: 420px) {
   .header > .row { gap: 4px !important; }
   .header .btn.sm { padding: 6px 8px; font-size: 13px; }
