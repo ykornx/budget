@@ -1874,9 +1874,11 @@ function barsSvg(groups, series, opt = {}) {
       });
     }
     out += `<text x="${padL + gi * gw + gw / 2}" y="${H - 6}" text-anchor="middle">${esc(g.label)}</text>`;
-    // opt.tap(g) → data-атрибути: цялата ивица на месеца (колона, сума и име) се натиска
-    const tap = opt.tap?.(g);
-    if (tap) out += `<rect class="tap" x="${padL + gi * gw}" y="0" width="${gw}" height="${H}" rx="8" ${tap}><title>${esc(g.label)} · ${money(g[series[0].key] || 0)}</title></rect>`;
+    // opt.tap(g, s) → data-атрибути: ивицата на месеца (колона, сума и име) се натиска; при няколко серии е разделена поравно
+    if (opt.tap) series.forEach((s, si) => {
+      const tap = opt.tap(g, s), tw = gw / series.length;
+      if (tap) out += `<rect class="tap" x="${padL + gi * gw + si * tw}" y="0" width="${tw}" height="${H}" rx="8" ${tap}><title>${esc(g.label)} · ${s.label}: ${money(g[s.key] || 0)}</title></rect>`;
+    });
   });
   const legend = series.map((s) => `<span class="row small" style="gap:5px"><span class="dot" style="background:${s.color}"></span>${s.label}</span>`).join('');
   return `<svg class="bars-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Сравнение по периоди">${out}</svg><div class="row wrap" style="gap:14px;margin-top:6px">${legend}</div>
@@ -2163,11 +2165,12 @@ function reportsExtras() {
 
 // Лист със записите от една категория (или фонд) за период — от Разпределение и Тенденция по категория.
 // От разделен запис се показва само частта за категорията, за да излиза сборът колкото в графиката.
-function openCatList(id, offset) {
+// ownOnly = само записаното направо в основната категория, без подкатегориите.
+function openCatList(id, offset, ownOnly) {
   const r = periodRange(offset), c = cat(id), f = c ? null : fund(id);
   if (!c && !f) return;
   const inFund = (fid) => !!fid && (fid === id || fund(fid)?.parentId === id);
-  const hit = (p) => (c ? inCat(p.categoryId, id) : inFund(cat(p.categoryId)?.fundId));
+  const hit = (p) => (c ? (ownOnly ? p.categoryId === id : inCat(p.categoryId, id)) : inFund(cat(p.categoryId)?.fundId));
   let total = 0;
   const list = [];
   for (const x of records(r)) {
@@ -2191,12 +2194,20 @@ function trendCard(hist) {
   const cats = topCats('expense', true).map((c) => ({ c, tot: hist.reduce((a, h) => a + (h.byTop[c.id] || 0), 0) })).filter((x) => x.tot > 0).sort((a, b) => b.tot - a.tot);
   if (!cats.length) return '';
   const sel = cats.find((x) => x.c.id === UI.trendCat)?.c || cats[0].c;
-  const groups = hist.map((h) => ({ label: h.label, v: round2(h.byTop[sel.id] || 0), off: h.pr.offset }));
+  // Категория с подкатегории (напр. „Деца“) → отделна колона за всяка; записаното направо в основната е „Общи“.
+  const split = [...subsOf(sel.id, true), sel].filter((c) => hist.some((h) => h.byCat[c.id] > 0));
+  const used = new Set();
+  const own = (c) => { let k = c.color; if (!k || used.has(k)) k = COLORS.find((x) => !used.has(x)); used.add(k); return k; };
+  const series = split.length > 1
+    ? split.map((c) => ({ key: c.id, id: c.id, label: c === sel ? 'Общи' : esc(c.name), color: c === sel ? cssVar('--muted') : own(c) }))
+    : [{ key: 'v', id: sel.id, label: esc(sel.name), color: sel.color || cssVar('--expense') }];
+  const groups = hist.map((h) => ({ label: h.label, v: round2(h.byTop[sel.id] || 0), off: h.pr.offset, ...Object.fromEntries(split.map((c) => [c.id, round2(h.byCat[c.id] || 0)])) }));
+  const avgOf = (s) => groups.reduce((a, g) => a + g[s.key], 0) / groups.length;
   const avg = groups.reduce((a, g) => a + g.v, 0) / groups.length;
   return `<div class="card"><div class="row between wrap" style="margin-bottom:10px;gap:8px"><h2 style="margin:0">Тенденция по категория</h2>
       <select class="input" data-change="trend-cat" style="width:auto;max-width:60%">${cats.map((x) => `<option value="${x.c.id}" ${x.c.id === sel.id ? 'selected' : ''}>${esc(x.c.icon)} ${esc(x.c.name)}</option>`).join('')}</select></div>
-    ${barsSvg(groups, [{ key: 'v', label: sel.name, color: sel.color || cssVar('--expense') }], { labels: true, tap: (g) => (g.v > 0 ? `data-action="cat-list" data-id="${sel.id}" data-off="${g.off}"` : '') })}
-    <div class="small muted">Средно на месец: <b class="num">${money(avg)}</b>${sel.limit ? ` · лимит ${money(sel.limit)}` : ''}</div></div>`;
+    ${barsSvg(groups, series, { labels: true, tap: (g, s) => (g[s.key] > 0 ? `data-action="cat-list" data-id="${s.id}" data-off="${g.off}"${s.id === sel.id && series.length > 1 ? ' data-own="1"' : ''}` : '') })}
+    <div class="small muted">Средно на месец: <b class="num">${money(avg)}</b>${sel.limit ? ` · лимит ${money(sel.limit)}` : ''}${series.length > 1 ? `<br>${series.map((s) => `${s.label}: <b class="num">${money(avgOf(s))}</b>`).join(' · ')}` : ''}</div></div>`;
 }
 function monthsTable(hist) {
   const rows = hist.filter((h) => h.income || h.expense || h.savings);
@@ -4068,7 +4079,7 @@ document.addEventListener('click', (e) => {
     case 'period': UI.offset = d.d === '0' ? 0 : UI.offset + Number(d.d); render(); break;
     case 'home-mode': S.settings.homeMode = d.v; save(); render(); break;
     case 'report-mode': S.settings.reportMode = d.v; save(); render(); break;
-    case 'cat-list': openCatList(d.id, Number(d.off)); break;
+    case 'cat-list': openCatList(d.id, Number(d.off), !!d.own); break;
     case 'report-type': UI.reportType = d.v; render(); break;
     case 'report-months': UI.reportMonths = Number(d.v); render(); break;
     case 'filter': UI.filter = d.v; UI.cat = ''; render(); break;
