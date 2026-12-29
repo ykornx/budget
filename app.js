@@ -1874,6 +1874,9 @@ function barsSvg(groups, series, opt = {}) {
       });
     }
     out += `<text x="${padL + gi * gw + gw / 2}" y="${H - 6}" text-anchor="middle">${esc(g.label)}</text>`;
+    // opt.tap(g) → data-атрибути: цялата ивица на месеца (колона, сума и име) се натиска
+    const tap = opt.tap?.(g);
+    if (tap) out += `<rect class="tap" x="${padL + gi * gw}" y="0" width="${gw}" height="${H}" rx="8" ${tap}><title>${esc(g.label)} · ${money(g[series[0].key] || 0)}</title></rect>`;
   });
   const legend = series.map((s) => `<span class="row small" style="gap:5px"><span class="dot" style="background:${s.color}"></span>${s.label}</span>`).join('');
   return `<svg class="bars-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Сравнение по периоди">${out}</svg><div class="row wrap" style="gap:14px;margin-top:6px">${legend}</div>
@@ -2158,16 +2161,41 @@ function reportsExtras() {
   </div>`;
 }
 
+// Лист със записите от една категория (или фонд) за период — от Разпределение и Тенденция по категория.
+// От разделен запис се показва само частта за категорията, за да излиза сборът колкото в графиката.
+function openCatList(id, offset) {
+  const r = periodRange(offset), c = cat(id), f = c ? null : fund(id);
+  if (!c && !f) return;
+  const inFund = (fid) => !!fid && (fid === id || fund(fid)?.parentId === id);
+  const hit = (p) => (c ? inCat(p.categoryId, id) : inFund(cat(p.categoryId)?.fundId));
+  let total = 0;
+  const list = [];
+  for (const x of records(r)) {
+    if (x.kind === 'fund') { if (f && inFund(x.fundId)) { list.push(x); total += x.type === 'deposit' ? x.amount : -x.amount; } continue; }
+    if (f && x.type !== 'expense') continue;
+    const all = parts(x), ps = all.filter(hit);
+    if (!ps.length) continue;
+    const amount = round2(ps.reduce((a, p) => a + p.amount, 0));
+    total += amount;
+    list.push(ps.length === all.length ? x : { ...x, amount, splits: ps, note: [x.note, `част от ${money(x.amount)}`].filter(Boolean).join(' · ') });
+  }
+  const o = c || f, cls = f ? 'sav' : c.type === 'income' ? 'pos' : 'neg';
+  F = { form: 'catList' };
+  openSheet(`${sheetHead(`${o.icon} ${o.name}`)}
+    <div class="row between" style="margin:2px 4px 10px"><span class="small muted">${esc(r.label)} · ${list.length} ${list.length === 1 ? 'запис' : 'записа'}</span><b class="num ${cls}" style="font-size:20px">${money(round2(total))}</b></div>
+    ${list.length ? `<div class="card" style="margin-top:0;padding:4px 14px"><ul class="list">${list.map(recordRow).join('')}</ul></div>` : empty('🗒️', 'Няма записи за този период.')}`);
+}
+
 // Тенденция по категория и таблица по месеци
 function trendCard(hist) {
   const cats = topCats('expense', true).map((c) => ({ c, tot: hist.reduce((a, h) => a + (h.byTop[c.id] || 0), 0) })).filter((x) => x.tot > 0).sort((a, b) => b.tot - a.tot);
   if (!cats.length) return '';
   const sel = cats.find((x) => x.c.id === UI.trendCat)?.c || cats[0].c;
-  const groups = hist.map((h) => ({ label: h.label, v: round2(h.byTop[sel.id] || 0) }));
+  const groups = hist.map((h) => ({ label: h.label, v: round2(h.byTop[sel.id] || 0), off: h.pr.offset }));
   const avg = groups.reduce((a, g) => a + g.v, 0) / groups.length;
   return `<div class="card"><div class="row between wrap" style="margin-bottom:10px;gap:8px"><h2 style="margin:0">Тенденция по категория</h2>
       <select class="input" data-change="trend-cat" style="width:auto;max-width:60%">${cats.map((x) => `<option value="${x.c.id}" ${x.c.id === sel.id ? 'selected' : ''}>${esc(x.c.icon)} ${esc(x.c.name)}</option>`).join('')}</select></div>
-    ${barsSvg(groups, [{ key: 'v', label: sel.name, color: sel.color || cssVar('--expense') }], { labels: true })}
+    ${barsSvg(groups, [{ key: 'v', label: sel.name, color: sel.color || cssVar('--expense') }], { labels: true, tap: (g) => (g.v > 0 ? `data-action="cat-list" data-id="${sel.id}" data-off="${g.off}"` : '') })}
     <div class="small muted">Средно на месец: <b class="num">${money(avg)}</b>${sel.limit ? ` · лимит ${money(sel.limit)}` : ''}</div></div>`;
 }
 function monthsTable(hist) {
@@ -2194,15 +2222,15 @@ function viewReports() {
   let body = '';
   if (mode !== 'only') {
     const type = UI.reportType;
-    let slices = topCats(type, true).map((c) => ({ id: c.id, label: c.name, icon: c.icon, color: c.color, value: round2(s.byTop[c.id] || 0), href: `#/entries?cat=${c.id}` })).filter((x) => x.value > 0);
+    let slices = topCats(type, true).map((c) => ({ id: c.id, label: c.name, icon: c.icon, color: c.color, value: round2(s.byTop[c.id] || 0) })).filter((x) => x.value > 0);
     if (mode === 'included' && type === 'expense') {
-      for (const f of topFunds(true)) { const v = fundFlow(s, f); if (v > 0) slices.push({ id: f.id, label: f.name, icon: f.icon, color: f.color, value: v, href: `#/fund/${f.id}`, fund: true }); }
+      for (const f of topFunds(true)) { const v = fundFlow(s, f); if (v > 0) slices.push({ id: f.id, label: f.name, icon: f.icon, color: f.color, value: v, fund: true }); }
     }
     slices.sort((a, b) => b.value - a.value);
     const total = slices.reduce((a, x) => a + x.value, 0);
     const donut = slices.length
       ? `<div class="chart-wrap">${donutSvg(slices, type === 'income' ? 'Приходи' : mode === 'included' ? 'Разх.+спест.' : 'Разходи', money(total))}
-          <div class="legend">${slices.map((x) => `<div class="li" data-action="goto" data-href="${x.href}"><span class="dot" style="background:${esc(x.color)}"></span><span class="grow">${esc(x.icon)} ${esc(x.label)}${x.fund ? ' <span class="small sav">(фонд)</span>' : ''}</span><span class="num">${money(x.value)}</span><span class="num small muted" style="width:40px;text-align:right">${Math.round((x.value / total) * 100)}%</span></div>`).join('')}</div></div>`
+          <div class="legend">${slices.map((x) => `<div class="li" data-action="cat-list" data-id="${x.id}" data-off="${UI.offset}"><span class="dot" style="background:${esc(x.color)}"></span><span class="grow">${esc(x.icon)} ${esc(x.label)}${x.fund ? ' <span class="small sav">(фонд)</span>' : ''}</span><span class="num">${money(x.value)}</span><span class="num small muted" style="width:40px;text-align:right">${Math.round((x.value / total) * 100)}%</span></div>`).join('')}</div></div>`
       : empty('📊', 'Няма данни за този период.');
 
     const series = [{ key: 'income', label: 'Приходи', color: cInc }, { key: 'expense', label: 'Разходи', color: cExp }];
@@ -2783,15 +2811,15 @@ function viewInvAsset(id) {
   const kpi = (l, v, cls = '') => `<div class="kpi"><div class="k">${l}</div><div class="v num ${cls}">${v}</div></div>`;
   return `<div class="header"><a href="#/invest" class="link-btn" style="text-decoration:none">‹ Инвестиции</a><button class="btn sm" data-action="inv-edit" data-id="${a.id}">Редактирай</button></div>
     <div class="row" style="margin-top:8px">${badge(assetIcon(a), k.color)}<div class="grow" style="min-width:0"><h1 style="margin:0">${esc(a.name)}</h1><div class="small muted">${k.label} · ${esc(assetSub(a))}${live?.ex ? ' · ' + esc(live.ex) : ''}${a.currency && a.currency !== baseCur() ? ' · в ' + esc(a.currency) : ''}</div></div></div>
-    <div class="card"><div class="row between"><span class="muted small">${pr?.manual ? 'Ръчно въведена цена' : 'Текуща цена'}</span>${a.kind !== 'other' ? `<button class="icon-btn" data-action="inv-refresh" aria-label="Обнови">🔄</button>` : ''}</div>
-      <div class="big num">${pr ? fmtCcy(pr.p, pr.cur) : '—'}</div>
+    <div class="card"><div class="row between"><span class="muted small">Текуща стойност</span>${a.kind !== 'other' ? `<button class="icon-btn" data-action="inv-refresh" aria-label="Обнови">🔄</button>` : ''}</div>
+      <div class="big num">${p.value !== null ? money(p.value) : '—'}</div>
       ${p.dayPct !== null ? `<div class="small">Днес <span class="${p.dayPct >= 0 ? 'pos' : 'neg'}">${pctTxt(p.dayPct)}</span>${p.day ? ' · ' + plSpan(p.day) : ''}</div>` : ''}
       <div class="small muted">${Quotes.busy ? 'Обновяване…' : pr?.ts ? (pr.manual ? 'към ' : 'обновена ') + esc(timeTxt(pr.ts)) : ''}${pr && pr.cur !== baseCur() && Quotes.fx(pr.cur) ? ` · 1 ${esc(pr.cur)} = ${fmtCcy(Quotes.fx(pr.cur))}` : ''}</div>
       ${!pr ? `<div class="warnbox">⚠️ Няма цена. ${a.kind === 'other' ? 'Въведи текуща цена от „Редактирай“.' : 'Провери тикера или въведи ръчна цена от „Редактирай“.'}</div>` : ''}
     </div>
     <div class="card"><h2>Позиция</h2>
-      <div class="kpis">${kpi('Количество', fmtQty(p.qty))}${kpi('Средна цена', p.qty ? fmtCcy(p.avgC, p.cur) : '—')}${kpi('Вложено', money(p.cost))}
-        ${kpi('Стойност', p.value !== null ? money(p.value) : '—')}${kpi('Печалба / загуба', p.unreal !== null && p.qty ? money(p.unreal, true) : '—', p.unreal >= 0 ? 'pos' : 'neg')}${kpi('Доходност', p.unrealPct !== null && p.qty ? pctTxt(p.unrealPct) : '—', p.unrealPct >= 0 ? 'pos' : 'neg')}
+      <div class="kpis">${kpi('Количество', fmtQty(p.qty))}${kpi('Печалба / загуба', p.unreal !== null && p.qty ? money(p.unreal, true) : '—', p.unreal >= 0 ? 'pos' : 'neg')}${kpi('Доходност', p.unrealPct !== null && p.qty ? pctTxt(p.unrealPct) : '—', p.unrealPct >= 0 ? 'pos' : 'neg')}
+        ${kpi(pr?.manual ? 'Ръчна цена' : 'Текуща цена', pr ? fmtCcy(pr.p, pr.cur) : '—')}${kpi('Средна цена', p.qty ? fmtCcy(p.avgC, p.cur) : '—')}${kpi('Вложено', money(p.cost))}
         ${p.realized ? kpi('Реализирана', money(p.realized, true), p.realized >= 0 ? 'pos' : 'neg') : ''}${p.fees ? kpi('Такси общо', money(p.fees)) : ''}</div>
       ${p.missingFx ? `<p class="hint">Няма валутен курс — сумите са приблизителни, докато се обнови.</p>` : ''}
       <div class="row wrap" style="margin-top:12px;gap:6px"><button class="btn sm primary" data-action="inv-trade" data-id="${a.id}" data-type="buy">＋ Покупка</button>${p.qty ? `<button class="btn sm" data-action="inv-trade" data-id="${a.id}" data-type="sell">− Продажба</button>` : ''}</div>
@@ -4040,6 +4068,7 @@ document.addEventListener('click', (e) => {
     case 'period': UI.offset = d.d === '0' ? 0 : UI.offset + Number(d.d); render(); break;
     case 'home-mode': S.settings.homeMode = d.v; save(); render(); break;
     case 'report-mode': S.settings.reportMode = d.v; save(); render(); break;
+    case 'cat-list': openCatList(d.id, Number(d.off)); break;
     case 'report-type': UI.reportType = d.v; render(); break;
     case 'report-months': UI.reportMonths = Number(d.v); render(); break;
     case 'filter': UI.filter = d.v; UI.cat = ''; render(); break;
