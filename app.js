@@ -1453,17 +1453,23 @@ function viewHome() {
     </div>`;
 }
 
-// Бърз разход: най-честите търговци/категории от последните 90 дни — едно докосване отваря записа попълнен
+// Бърз разход: най-честите търговци/категории от последните 90 дни — едно докосване отваря записа попълнен.
+// Категория, свързана с фонд („Касичка“), отваря направо вноска във фонда; броят се и вноските, за да остане бутонът.
 function quickChips() {
   const from = addDays(today(), -90), m = new Map();
+  const addFund = (f) => { const k = '@' + f.id, x = m.get(k) || { n: 0, f }; x.n++; m.set(k, x); };
+  const quickFund = (f) => !!f && !f.archived && (f.name.trim().toLowerCase() === 'касичка' || S.categories.some((c) => c.fundId === f.id));
+  for (const o of S.fundOps) if (o.type === 'deposit' && o.date >= from && o.date <= today() && quickFund(fund(o.fundId))) addFund(fund(o.fundId));
   for (const t of S.transactions) {
     if (t.type !== 'expense' || t.recurringId || t.fromOp || t.date < from || t.date > today() || (t.splits && t.splits.length > 1)) continue;
-    const c = cat(t.categoryId); if (!c || c.archived) continue;
+    const c = cat(t.categoryId); if (!c) continue;
+    const lf = c.fundId && fund(c.fundId); if (quickFund(lf)) { addFund(lf); continue; }
+    if (c.archived) continue;
     const merchant = (t.merchant || '').trim(), key = merchant ? merchant.toLowerCase() : '#' + c.id;
     const x = m.get(key) || { n: 0, merchant, c }; x.n++; m.set(key, x);
   }
   const top = [...m.values()].sort((a, b) => b.n - a.n).slice(0, 7);
-  return `<div class="card"><h2>Бърз разход</h2><div class="chips quick">${top.map((x) => `<button type="button" class="chip" data-action="quick-add" data-cat="${x.c.id}" data-m="${esc(x.merchant)}">${ico(x.c.icon, x.c.color)} ${esc(x.merchant || x.c.name)}</button>`).join('')}<button type="button" class="chip add" data-action="new-entry">＋ Друг</button></div>
+  return `<div class="card"><h2>Бърз разход</h2><div class="chips quick">${top.map((x) => x.f ? `<button type="button" class="chip" data-action="quick-fund" data-id="${x.f.id}">${ico(x.f.icon, x.f.color)} ${esc(x.f.name)}</button>` : `<button type="button" class="chip" data-action="quick-add" data-cat="${x.c.id}" data-m="${esc(x.merchant)}">${ico(x.c.icon, x.c.color)} ${esc(x.merchant || x.c.name)}</button>`).join('')}<button type="button" class="chip add" data-action="new-entry">＋ Друг</button></div>
     ${top.length ? '' : '<p class="hint">Тук ще се появят най-честите ти разходи, за да ги въвеждаш с едно докосване.</p>'}</div>`;
 }
 
@@ -4058,6 +4064,7 @@ document.addEventListener('click', (e) => {
     case 'ent-view': S.settings.entView = S.settings.entView === 'cal' ? 'list' : 'cal'; save(); render(); break;
     case 'cal-day': UI.calDay = d.v; refreshEntriesList(); break;
     case 'cal-add': openEntry(null, { date: d.v }); break;
+    case 'quick-fund': openOp(null, { fundId: d.id, type: 'deposit' }); break;
     case 'quick-add': openEntry(null, { type: 'expense', categoryId: d.cat, merchant: d.m }); break;
 
     case 'new-entry': openEntry(null); break;
