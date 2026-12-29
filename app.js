@@ -567,14 +567,16 @@ function avgMonthlyExpense(n = 6) {
 // ---------- Монети и цени на благородните метали ----------
 const OZ = 31.1034768; // грама в тройунция
 const METALS = { XAG: 'Сребро', XAU: 'Злато' };
-// Готов списък: [id, име, метал, тегло в грамове, проба]
+// Готов списък: [id, име, метал, тегло в грамове, проба, коефициент на продажната цена спрямо метала]
+// Коефициентът е средната продажна цена в igold и Limar, разделена на стойността на среброто (38,80 €/oz) към PREMIUM_DATE.
+const PREMIUM_DATE = '29.12.2026';
 const COIN_CATALOG = [
-  ['ag-maple', 'Maple Leaf 1 oz (Канада)', 'XAG', 31.11, 0.9999],
-  ['ag-britannia', 'Britannia 1 oz (Великобритания)', 'XAG', 31.21, 0.999],
-  ['ag-phil', 'Philharmoniker 1 oz (Австрия)', 'XAG', 31.103, 0.999],
-  ['ag-eagle', 'American Eagle 1 oz (САЩ)', 'XAG', 31.103, 0.999],
-  ['ag-kruger', 'Krugerrand 1 oz (ЮАР)', 'XAG', 31.103, 0.999],
-  ['ag-kangaroo', 'Kangaroo 1 oz (Австралия)', 'XAG', 31.135, 0.9999],
+  ['ag-maple', 'Maple Leaf 1 oz (Канада)', 'XAG', 31.11, 0.9999, 1.356],
+  ['ag-britannia', 'Britannia 1 oz (Великобритания)', 'XAG', 31.21, 0.999, 1.339],
+  ['ag-phil', 'Philharmoniker 1 oz (Австрия)', 'XAG', 31.103, 0.999, 1.331],
+  ['ag-eagle', 'American Eagle 1 oz (САЩ)', 'XAG', 31.103, 0.999, 1.428],
+  ['ag-kruger', 'Krugerrand 1 oz (ЮАР)', 'XAG', 31.103, 0.999, 1.335],
+  ['ag-kangaroo', 'Kangaroo 1 oz (Австралия)', 'XAG', 31.135, 0.9999, 1.329],
   ['ag-kookaburra', 'Kookaburra 1 oz (Австралия)', 'XAG', 31.135, 0.9999],
   ['ag-lunar', 'Lunar 1 oz (Perth Mint)', 'XAG', 31.135, 0.9999],
   ['ag-libertad', 'Libertad 1 oz (Мексико)', 'XAG', 31.103, 0.999],
@@ -608,10 +610,12 @@ const COIN_CATALOG = [
   ['au-bar-oz', 'Златно кюлче 1 oz', 'XAU', 31.1035, 0.9999],
   ['au-bar-50', 'Златно кюлче 50 g', 'XAU', 50, 0.9999],
   ['au-bar-100', 'Златно кюлче 100 g', 'XAU', 100, 0.9999]
-].map(([id, name, metal, weight, fineness]) => ({ id, name, metal, weight, fineness, builtin: true }));
+].map(([id, name, metal, weight, fineness, premium]) => ({ id, name, metal, weight, fineness, premium: premium || 1, builtin: true }));
 const coinTypes = () => [...COIN_CATALOG, ...(S.coinTypes || [])];
 const coinType = (id) => coinTypes().find((c) => c.id === id);
 const fineGrams = (t) => (t ? t.weight * t.fineness : 0);
+// Стойност на една монета при цена p за тройунция: метал × коефициент на продажната цена
+const coinPrice = (t, p) => (fineGrams(t) / OZ) * p * (t?.premium || 1);
 const fundCoins = (f) => (S.coins || []).filter((h) => h.fundId === f.id);
 
 // Цени: пазят се само на устройството (не се синхронизират), с по една стойност за всеки ден.
@@ -658,7 +662,7 @@ function coinsValue(f, before) {
   for (const h of hs) {
     const t = coinType(h.typeId); if (!t) continue;
     const p = Metal.price(t.metal, before); if (!p) return null;
-    v += (fineGrams(t) / OZ) * p * h.count;
+    v += coinPrice(t, p) * h.count;
   }
   return round2(v);
 }
@@ -2308,10 +2312,10 @@ function coinsCard(f) {
       <ul class="list" style="margin-top:6px">${hs.map((h) => {
         const t = coinType(h.typeId);
         const fine = fineGrams(t) * h.count, p = t && Metal.price(t.metal);
-        return `<li class="item" data-action="edit-coin" data-id="${h.id}"><div class="grow"><div class="t">${esc(t?.name || 'Изтрит вид')} × ${esc(String(h.count).replace('.', ','))}</div><div class="s">${t ? METALS[t.metal] + ' · ' + grams(fine) + ' г чист метал' : ''}${h.date ? ' · от ' + esc(h.date.split('-').reverse().join('.')) : ''}${h.note ? ' · ' + esc(h.note) : ''}</div></div><div class="num">${p ? money((fine / OZ) * p) : '—'}</div></li>`;
+        return `<li class="item" data-action="edit-coin" data-id="${h.id}"><div class="grow"><div class="t">${esc(t?.name || 'Изтрит вид')} × ${esc(String(h.count).replace('.', ','))}</div><div class="s">${t ? METALS[t.metal] + ' · ' + grams(fine) + ' г чист метал' + (p && t.premium > 1 ? ' (' + money((fine / OZ) * p) + ')' : '') : ''}${h.date ? ' · от ' + esc(h.date.split('-').reverse().join('.')) : ''}${h.note ? ' · ' + esc(h.note) : ''}</div></div><div class="num">${p ? money(coinPrice(t, p) * h.count) : '—'}</div></li>`;
       }).join('')}</ul>
-      <div class="row between" style="font-weight:700;margin-top:8px"><span>Общо по цената на метала</span><span class="num">${total !== null ? money(total) : '—'}</span></div>
-      <p class="hint" style="margin-bottom:0">Стойността е по борсовата цена на метала (без надценката или отстъпката на търговеца) и се обновява на няколко минути.</p>`
+      <div class="row between" style="font-weight:700;margin-top:8px"><span>Общо</span><span class="num">${total !== null ? money(total) : '—'}</span></div>
+      <p class="hint" style="margin-bottom:0">Стойността е по продажните цени в igold и Limar: борсовата цена на метала × надценката за вида монета (към ${PREMIUM_DATE} г.). Следва цената на среброто и се обновява на няколко минути. При продажба търговците изкупуват по-ниско. За видовете без въведена надценка се смята само металът.</p>`
     : `<p class="small muted" style="margin:8px 0 0">Добави монетите си и стойността на фонда ще се смята сама по текущата цена на среброто и златото.</p>`}</div>`;
 }
 function coinTypeOptions(sel) {
@@ -2346,7 +2350,7 @@ function updateCoinPreview() {
   const t = coinType($('#c-type').value), n = parseAmt($('#c-count').value) || 0;
   if (!t) { el.textContent = ''; return; }
   const fine = fineGrams(t) * n, p = Metal.price(t.metal);
-  el.innerHTML = `${esc(t.name)}: ${grams(t.weight)} г, проба ${String(t.fineness).replace('.', ',')} → <b>${grams(fine)} г</b> чист метал${p ? ` ≈ <b class="num">${money((fine / OZ) * p)}</b>` : ''}`;
+  el.innerHTML = `${esc(t.name)}: ${grams(t.weight)} г, проба ${String(t.fineness).replace('.', ',')} → <b>${grams(fine)} г</b> чист метал${p ? ` ≈ <b class="num">${money(coinPrice(t, p) * n)}</b>` : ''}`;
 }
 function saveCoin() {
   syncCoin();
@@ -2397,7 +2401,7 @@ function saveCoinType() {
 }
 function viewCoinTypes() {
   const mine = S.coinTypes || [];
-  const row = (t) => `<li class="item" ${t.builtin ? 'style="cursor:default"' : `data-action="edit-coin-type" data-id="${t.id}"`}><div class="grow"><div class="t">${esc(t.name)}</div><div class="s">${METALS[t.metal]} · ${grams(t.weight)} г · проба ${String(t.fineness).replace('.', ',')} → ${grams(fineGrams(t))} г чист</div></div></li>`;
+  const row = (t) => `<li class="item" ${t.builtin ? 'style="cursor:default"' : `data-action="edit-coin-type" data-id="${t.id}"`}><div class="grow"><div class="t">${esc(t.name)}</div><div class="s">${METALS[t.metal]} · ${grams(t.weight)} г · проба ${String(t.fineness).replace('.', ',')} → ${grams(fineGrams(t))} г чист${t.premium > 1 ? ' · надценка ' + Math.round((t.premium - 1) * 100) + '%' : ''}</div></div></li>`;
   return `<div class="header"><a href="#/settings" class="link-btn" style="text-decoration:none">‹ Настройки</a></div><h1>Видове монети</h1>
     <p class="muted small">Монетите добавяш от фонда (напр. Фондове → Сребърни монети → Монети → Добави). Тук са твоите видове и готовият списък.</p>
     <h3>Мои видове</h3>
@@ -2631,7 +2635,7 @@ const Quotes = {
   price(a) {
     if (a.kind === 'metal') {
       const t = coinType(a.coinTypeId); const mp = t && Metal.price(t.metal);
-      if (mp) return { p: (fineGrams(t) / OZ) * mp, cur: baseCur(), ts: Metal.data.ts, prev: null };
+      if (mp) return { p: coinPrice(t, mp), cur: baseCur(), ts: Metal.data.ts, prev: null };
     } else {
       const k = this.key(a), q = k && this.data.px[k];
       if (q && q.p > 0) return q;
@@ -2827,7 +2831,7 @@ function renderInvAsset() {
   } else if (k === 'metal') {
     body = `<label class="field"><span>Монета или кюлче</span><select class="input" id="ia-coin"><option value="">— избери —</option>${coinTypeOptions(F.coinTypeId)}</select></label>
       <button type="button" class="link-btn small" data-action="inv-new-coin-type" style="margin-top:6px">＋ Моят вид не е в списъка</button>
-      <p class="hint">Количеството в сделките е брой монети/кюлчета. Цената се смята от теглото, пробата и борсовата цена на метала.</p>`;
+      <p class="hint">Количеството в сделките е брой монети/кюлчета. Цената се смята от теглото, пробата и борсовата цена на метала, а при основните сребърни монети се добавя и надценката на търговците.</p>`;
   }
   const needName = k === 'other' || k === 'etf' || k === 'stock';
   openSheet(`${sheetHead(F.id ? 'Позиция' : 'Нова позиция')}
