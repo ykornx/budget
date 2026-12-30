@@ -1387,7 +1387,7 @@ function viewHome() {
 
   const recent = records(r).slice(0, 8);
 
-  if (S.settings.homeStyle === 'new') {
+  if (S.settings.homeStyle === 'new' || S.settings.homeStyle === 'gauge') {
     // По колко на ден: само за текущия период — свободният остатък, разделен на оставащите дни (вкл. днес)
     const left = r.offset === 0 ? Math.round((parseD(r.end) - parseD(today())) / 86400000) : 0;
     const spentP = s.income > 0 ? Math.min(999, Math.round((shownExp / s.income) * 100)) : null;
@@ -1400,7 +1400,7 @@ function viewHome() {
       ${reviewHomeCard()}
       ${expRemindHtml()}
       ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
-      <div class="card hero">
+      ${S.settings.homeStyle === 'gauge' ? gaugeHome({ s, mode, shownExp, delta, left, spentP, upLine, upInc, upExp }) : `<div class="card hero">
         <div class="row between"><span class="small sub">Свободен остатък</span><span class="row small sub" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
         <div class="big num">${money(s.free)}</div>
         <div class="kpis">
@@ -1410,12 +1410,12 @@ function viewHome() {
           <div class="kpi"><div class="k">Спестени</div><div class="v num">${money(s.savings)}</div>${s.income > 0 ? `<div class="delta">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}${s.withdrawals > 0 ? `<div class="delta">↩ ${money(s.withdrawals)} изтеглени от фондове</div>` : ''}</div>
         </div>
         ${perDay}
-      </div>
+      </div>`}
       ${billsCard()}
       ${subsHomeCard()}
       ${quickChips()}
       ${balancesCard(r, s)}
-      <div class="grid-2">
+      <div class="grid-2 cards">
         <div class="card"><h2>Лимити</h2>${limitsHtml}</div>
         ${fundsHtml || ''}
       </div>
@@ -1446,7 +1446,7 @@ function viewHome() {
     ${billsCard()}
     ${subsHomeCard()}
     ${balancesCard(r, s)}
-    <div class="grid-2">
+    <div class="grid-2 cards">
       <div class="card"><h2>Лимити</h2>${limitsHtml}</div>
       ${fundsHtml || ''}
     </div>
@@ -1455,6 +1455,30 @@ function viewHome() {
     <div class="card"><div class="row between"><h2 style="margin:0">Последни записи</h2><a href="#/entries" class="small">Всички ›</a></div>
       ${recent.length ? `<ul class="list">${recent.map(recordRow).join('')}</ul>` : empty('✍️', hasData ? 'Няма записи за този период.' : 'Добави първия си запис с бутона „+“.')}
     </div>`;
+}
+
+// Начален екран „Със скала“: остатъкът с кръгова скала (каква част от приходите е похарчена) и приход → разходи / спестени.
+function gaugeHome({ s, mode, shownExp, delta, left, spentP, upLine, upInc, upExp }) {
+  const nice = (v) => money(v).replace(/([.,]\d\d\D*)$/, '<small>$1</small>');
+  const p = Math.max(0, Math.min(100, spentP || 0)), a = ((135 + 2.7 * p) * Math.PI) / 180;
+  const arc = 'M21.82 98.18A54 54 0 1 1 98.18 98.18';
+  return `<div class="card g-hero">
+      <div class="g-main"><div class="small muted">Свободен остатък</div>
+        <div class="g-big num ${s.free < 0 ? 'neg' : ''}">${nice(s.free)}</div>
+        <div class="small muted">след разходи и спестявания</div>
+        ${left > 0 ? `<span class="g-pill">${left === 1 ? 'Остава 1 ден' : `Остават ${left} дни`}</span>` : ''}</div>
+      <div class="gauge" role="img" aria-label="${spentP === null ? 'Няма приходи за периода' : `${mode === 'included' ? 'Похарчени и спестени' : 'Похарчени'} ${spentP}% от приходите`}"><svg viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="g-grad" x1="0" y1="1" x2="1" y2="0"><stop class="g-s1"/><stop class="g-s2" offset="1"/></linearGradient></defs>
+          <path class="g-track" d="${arc}"/>${p > 0 ? `<path class="g-fill" d="${arc}" pathLength="100" stroke-dasharray="${p} 200"/><circle class="g-dot" cx="${(60 + 54 * Math.cos(a)).toFixed(2)}" cy="${(60 + 54 * Math.sin(a)).toFixed(2)}" r="6"/>` : ''}</svg>
+        <div><b class="num">${spentP === null ? '—' : spentP + '%'}</b><span>${mode === 'included' ? 'разх. + спест.' : 'похарчени'}</span></div></div>
+    </div>
+    <div class="card"><div class="row between wrap" style="gap:8px;margin-bottom:12px"><h2 style="margin:0">Движение</h2><span class="row small muted" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
+      <div class="flow-box flow-in"><div class="k">Приходи</div><div class="g-mid num pos">${nice(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
+      <svg class="flow-line" viewBox="0 0 320 26" preserveAspectRatio="none" aria-hidden="true"><path class="fe" d="M160 0V12H90Q80 12 80 20V26"/><path class="fs" d="M160 12H230Q240 12 240 20V26"/></svg>
+      <div class="flow-two">
+        <div class="flow-box"><div class="k neg">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="g-mid num neg">${nice(shownExp)}</div>${upLine(upExp, shownExp)}
+          ${delta !== null ? `<div class="delta muted">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
+        <div class="flow-box"><div class="k sav">Спестени</div><div class="g-mid num sav">${nice(s.savings)}</div>${s.income > 0 ? `<div class="delta muted">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}${s.withdrawals > 0 ? `<div class="delta muted">↩ ${money(s.withdrawals)} изтеглени от фондове</div>` : ''}</div>
+      </div></div>`;
 }
 
 // Бърз разход: най-честите търговци/категории от последните 90 дни — едно докосване отваря записа попълнен.
@@ -2330,7 +2354,7 @@ function viewFunds() {
       ${total !== contributed ? `<div class="small">Вложено ${money(contributed)} · <span class="${total - contributed >= 0 ? 'pos' : 'neg'}">${money(total - contributed, true)}</span></div>` : ''}
       ${stats.length ? `<div style="margin-top:10px">${stats.map(({ f, st }) => `<div class="row between small" style="padding:3px 0"><span>${esc(f.icon)} ${esc(f.name)}</span><span class="num">${money(st.current)}${total > 0 ? ` <span class="muted">· ${Math.round((st.current / total) * 100)}%</span>` : ''}</span></div>`).join('')}</div>` : ''}
     </div>
-    <div class="grid-2">${stats.map(card).join('')}</div>
+    <div class="grid-2 cards">${stats.map(card).join('')}</div>
     ${!active.length ? empty('🏦', 'Нямаш активни фондове. Създай авариен фонд или фонд за цел.') : ''}
     ${archived.length ? `<h3>Архивирани</h3><div class="card" style="padding:4px 14px"><ul class="list">${archived.map((f) => `<li class="item" data-action="goto" data-href="#/fund/${f.id}">${badge(f.icon, f.color)}<div class="grow t">${esc(fundName(f.id))}</div><span class="num">${money(fundStats(f).current)}</span></li>`).join('')}</ul></div>` : ''}
     <p class="hint">Вноските във фонд намаляват свободния остатък, но не се броят за разход. „Стойност“ при инвестициите е текущата им пазарна стойност, която въвеждаш ръчно.</p>`;
@@ -2523,11 +2547,13 @@ function viewSettings() {
         <select class="input" id="set-currency">${['EUR', 'BGN', 'USD', 'GBP'].map((c) => `<option ${c === st.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
     </div>
     <div class="card"><h2>Изглед</h2>
-      <div class="field" style="margin-top:0"><span>Тема</span>${seg('theme', st.theme, [['auto', 'Авто'], ['light', 'Светла'], ['dark', 'Тъмна'], ['schedule', 'По график']])}</div>
-      ${st.theme === 'schedule' ? `<div class="grid-2" style="gap:0 10px"><label class="field"><span>Тъмна от</span><input class="input" type="time" id="set-dark-from" value="${esc(st.darkFrom || '20:00')}"></label><label class="field"><span>до</span><input class="input" type="time" id="set-dark-to" value="${esc(st.darkTo || '07:00')}"></label></div>
+      <div class="field" style="margin-top:0"><span>Стил</span>${seg('look', st.look || 'standard', [['standard', 'Стандартен'], ['graphite', 'Графит']])}</div>
+      <p class="hint">${st.look === 'graphite' ? 'Графит е само тъмен. Светлата и тъмната тема са към стандартния стил.' : 'Графит е тъмен стил с меки карти, приглушени цветове и скала на началния екран.'}</p>
+      ${st.look === 'graphite' ? '' : `<div class="field"><span>Тема</span>${seg('theme', st.theme, [['auto', 'Авто'], ['light', 'Светла'], ['dark', 'Тъмна'], ['schedule', 'По график']])}</div>`}
+      ${st.look !== 'graphite' && st.theme === 'schedule' ? `<div class="grid-2" style="gap:0 10px"><label class="field"><span>Тъмна от</span><input class="input" type="time" id="set-dark-from" value="${esc(st.darkFrom || '20:00')}"></label><label class="field"><span>до</span><input class="input" type="time" id="set-dark-to" value="${esc(st.darkTo || '07:00')}"></label></div>
         <p class="hint">Вечер темата става тъмна сама, а сутрин се връща светла.</p>` : ''}
-      <div class="field"><span>Начален екран</span>${seg('home-style', st.homeStyle || 'classic', [['classic', 'Класически'], ['new', 'Нов']])}</div>
-      <p class="hint">Новият е с цветна карта, „по колко на ден“, бутони за бърз разход.</p>
+      <div class="field"><span>Начален екран</span>${seg('home-style', st.homeStyle || 'classic', [['classic', 'Класически'], ['new', 'Нов'], ['gauge', 'Със скала']])}</div>
+      <p class="hint">„Нов“ е с цветна карта и „по колко на ден“, „Със скала“ показва каква част от приходите е похарчена. И двата имат бутони за бърз разход.</p>
       <div class="field"><span>Иконки на категориите</span>${seg('icon-style', st.iconStyle || 'emoji', [['emoji', 'Емоджи'], ['box', 'Линейни в поле'], ['line', 'Само линейни']])}</div>
       <div class="row" style="gap:6px;margin-top:8px">${['🛒', '⛽', '🍽️', '💡', '💊', '🧸', '🎁'].map((e, i) => badge(e, COLORS[[7, 1, 5, 6, 4, 3, 8][i]])).join('')}</div>
       <div class="field"><span>Записи</span>${seg('ent-view-set', st.entView || 'list', [['list', '☰ Списък'], ['cal', '📅 Календар']])}</div>
@@ -3108,7 +3134,7 @@ function viewNetWorth() {
   return `${savTabs('networth')}<div class="header"><h1>Личен баланс</h1><span class="row" style="gap:6px"><button class="btn sm" data-action="inv-import">⤓ Импорт</button><input type="file" id="inv-import-file" accept=".json,application/json" hidden><button class="btn sm primary" data-action="nw-new" data-group="personal">＋ Добави</button></span></div>
     <div class="card"><div class="muted small">Нетна стойност</div><div class="big num ${T.net < 0 ? 'neg' : ''}">${money(T.net)}</div>
       <div class="small">Активи ${money(T.assets)} · Пасиви ${money(T.liab)}${T.assets > 0 ? ` · Пасиви/активи ${pctTxt(T.liab / T.assets, false)}` : ''}</div></div>
-    <div class="grid-2">${section('personal')}${section('invest')}</div>
+    <div class="grid-2 cards">${section('personal')}${section('invest')}</div>
     <div class="card"><div class="row between" style="margin-bottom:2px"><h2 style="margin:0">ОБЩО АКТИВИ</h2><span class="num" style="font-weight:700;font-size:18px">${money(T.assets)}</span></div></div>
     ${section('liab')}
     <div class="card"><h2>Обобщение — нетна стойност</h2>
@@ -4063,7 +4089,12 @@ function exportCsv() {
 function applyTheme() {
   let t = S.settings.theme;
   if (t === 'schedule') t = scheduleDark() ? 'dark' : 'light';
-  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  const g = S.settings.look === 'graphite', root = document.documentElement;
+  if (g) t = 'dark'; // Графит е само тъмен
+  root.classList.toggle('graphite', g);
+  try { if (g) localStorage.setItem('budget-look', 'graphite'); else localStorage.removeItem('budget-look'); } catch {} // за екрана с паролата, преди данните да са отключени
+  $('meta[name="theme-color"]')?.setAttribute('content', g ? '#12151c' : '#0f766e');
+  if (t === 'auto') delete root.dataset.theme; else root.dataset.theme = t;
   applyAnim();
 }
 
@@ -4102,6 +4133,13 @@ document.addEventListener('click', (e) => {
     case 'cat-tab': UI.catTab = d.v; render(); break;
     case 'theme': S.settings.theme = d.v; applyTheme(); save(); render(); break;
     case 'home-style': S.settings.homeStyle = d.v; save(); render(); break;
+    case 'look': { // Графит включва и началния екран със скала; при връщане се възстановява предишният
+      const st = S.settings; if ((st.look || 'standard') === d.v) break;
+      st.look = d.v;
+      if (d.v === 'graphite') { st.homePrev = st.homeStyle || 'classic'; st.homeStyle = 'gauge'; }
+      else if (st.homeStyle === 'gauge') st.homeStyle = st.homePrev && st.homePrev !== 'gauge' ? st.homePrev : 'classic';
+      applyTheme(); save(); render(); break;
+    }
     case 'icon-style': S.settings.iconStyle = d.v; save(); render(); break;
     case 'anim': S.settings.anim = d.v === 'on'; applyAnim(); save(); render(); break;
     case 'ent-view-set': S.settings.entView = d.v; save(); render(); break;
@@ -4612,6 +4650,7 @@ async function saveAuth() {
 
 // ---------- Старт ----------
 (async function init() {
+  try { if (localStorage.getItem('budget-look') === 'graphite') { document.documentElement.classList.add('graphite'); document.documentElement.dataset.theme = 'dark'; } } catch {}
   try { await Store.open(); } catch (e) { console.warn('IndexedDB недостъпна, ползвам localStorage', e); Store.db = null; }
   let data = null;
   try { data = await Store.get('data'); } catch {}

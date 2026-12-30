@@ -87,6 +87,7 @@ a { color: var(--accent); }
   .only-mobile { display: none !important; }
   #view { margin-left: 210px; margin-right: 0; max-width: 980px; padding: 24px 32px 48px; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .grid-2.cards { margin-top: 14px; }
   .grid-2 > .card { margin-top: 0; }
 }
 
@@ -306,7 +307,7 @@ table.simple td.num, table.simple th.num { text-align: right; }
 
 /* Личен баланс */
 .nwt { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; table-layout: fixed; }
-.nwt th { font-size: 11px; color: var(--muted); font-weight: 600; padding: 4px 2px; border-bottom: 1px solid var(--border); text-align: right; }
+.nwt th { white-space: normal; vertical-align: bottom; font-size: 11px; color: var(--muted); font-weight: 600; padding: 4px 2px; border-bottom: 1px solid var(--border); text-align: right; }
 .nwt th:nth-child(2), .nwt td:nth-child(2) { width: 30%; }
 .nwt th:nth-child(3), .nwt td:nth-child(3) { width: 17%; }
 .nwt td { padding: 8px 2px; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -587,3 +588,104 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 .found .fc { font-weight: 700; overflow-wrap: anywhere; }
 .found .fs { flex: none; text-align: right; }
 .found .fs b { font-size: 20px; white-space: nowrap; }
+
+/* ---- Начален екран „Със скала“ (v51) ---- */
+.g-hero { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.g-main { min-width: 0; }
+.g-big { font-size: 38px; font-weight: 300; letter-spacing: -.04em; line-height: 1.15; margin: 4px 0 2px; }
+.g-mid { font-size: 25px; font-weight: 300; letter-spacing: -.03em; line-height: 1.25; }
+.g-big small, .g-mid small { font-size: .55em; letter-spacing: 0; opacity: .75; }
+.g-pill { display: inline-block; margin-top: 12px; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface-2); color: var(--accent); font-size: 13px; white-space: nowrap; }
+.gauge { position: relative; width: 136px; height: 136px; flex: none; border-radius: 50%; border: 1px solid var(--border); display: grid; place-items: center; }
+.gauge svg { width: 118px; height: 118px; overflow: visible; }
+.gauge path { fill: none; stroke-width: 9; stroke-linecap: round; }
+.g-track { stroke: var(--surface-2); }
+.g-fill { stroke: url(#g-grad); }
+.g-dot { fill: #fff; stroke: var(--expense); stroke-width: 3; }
+.g-s1 { stop-color: var(--savings); } .g-s2 { stop-color: var(--expense); }
+.gauge > div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.25; }
+.gauge b { font-size: 25px; font-weight: 300; letter-spacing: -.03em; }
+.gauge span { font-size: 12px; color: var(--muted); }
+.flow-box { border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); padding: 11px 13px; min-width: 0; }
+.flow-box .k { font-size: 13px; }
+.flow-in { width: 70%; max-width: 320px; margin: 0 auto; text-align: center; }
+.flow-line { display: block; width: 100%; height: 24px; }
+.flow-line path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.flow-line .fe { stroke: var(--expense); } .flow-line .fs { stroke: var(--savings); }
+.flow-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* ---- Стил „Графит“ (v51) ---- */:root.graphite {
+  --bg: #12151c; --surface: #1e232d; --surface-2: #2a303c; --text: #f1f3f8; --muted: #a9b1c0;
+  --border: rgba(190,205,235,.13); --accent: #f4ab8f; --accent-soft: #40322f; --income: #9fd3b0; --expense: #f4ab8f;
+  --savings: #97c0ee; --warn: #ecc168; --danger: #f28b86; --ok: #9fd3b0; --radius: 22px;
+  --card-bg: linear-gradient(155deg, #232935, #191d26);
+  --shadow: 0 10px 24px rgba(0,0,0,.36), inset 0 1px 0 rgba(255,255,255,.05);
+  color-scheme: dark;
+}
+:root.graphite body { background: radial-gradient(90% 420px at 85% 0, rgba(244,171,143,.10), transparent 70%) no-repeat, var(--bg); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+/* Карти */
+:root.graphite .card, :root.graphite .period { background: var(--card-bg); box-shadow: var(--shadow); }
+:root.graphite .period { border-radius: 18px; }
+:root.graphite .kpi, :root.graphite .recon-box, :root.graphite .review-pts > div, :root.graphite .sync-last { background: #171b23; border: 1px solid var(--border); border-radius: 16px; }
+:root.graphite h1 { font-weight: 600; letter-spacing: -.025em; }
+:root.graphite h2 { font-weight: 600; letter-spacing: -.01em; }
+
+/* Големи тънки цифри */
+:root.graphite .big { font-weight: 300; font-size: 42px; letter-spacing: -.04em; }
+:root.graphite .kpi .v { font-weight: 400; font-size: 18px; letter-spacing: -.02em; }
+:root.graphite .amount-input { font-weight: 300; }
+
+/* Бутони */
+:root.graphite .btn, :root.graphite .icon-btn { background: #252b36; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 4px 10px rgba(0,0,0,.25); }
+:root.graphite .period .icon-btn { border-radius: 50%; }
+:root.graphite .btn.primary, :root.graphite .fab { background: linear-gradient(145deg, #f8bda5, #e6957a); color: #2a1610; border: 0; box-shadow: 0 6px 18px rgba(244,171,143,.24); }
+:root.graphite .btn.danger { background: transparent; color: var(--danger); }
+:root.graphite .input, :root.graphite .cat-opt { border-radius: 14px; }
+:root.graphite .input { background-color: #171b23; }
+:root.graphite .cat-opt { background: #20252f; border-color: var(--border); }
+:root.graphite .cat-opt.on { background: var(--accent-soft); border-color: var(--accent); }
+:root.graphite .chip { background: #1b2029; box-shadow: 0 4px 10px rgba(0,0,0,.25); }
+:root.graphite .chip.on { background: var(--accent); border-color: var(--accent); color: #2a1610; }
+:root.graphite .chip.on .muted { color: #5b3427; }
+
+/* Превключватели: цветът пак показва кое е избрано */
+:root.graphite .seg { background: #151922; border-color: var(--border); border-radius: 14px; }
+:root.graphite .seg button { border-radius: 11px; color: var(--text); }
+:root.graphite .seg button.on { background: #f4ab8f; color: #2a1610; border: 0; box-shadow: none; }
+:root.graphite .seg button.on[data-v="income"], :root.graphite .seg button.on[data-v="in"], :root.graphite .seg button.on[data-v="buy"] { background: #9fd3b0; color: #10261a; }
+:root.graphite .seg button.on[data-v="fund"], :root.graphite .seg button.on[data-v="savings"], :root.graphite .seg button.on[data-v="included"], :root.graphite .seg button.on[data-v="only"] { background: #97c0ee; color: #10203a; }
+:root.graphite .seg button.on[data-v="separate"] { background: #b9b0dc; color: #1f1a36; }
+:root.graphite .seg button.on[data-v="sell"], :root.graphite .seg button.on[data-v="liab"] { background: #f28b86; color: #2f0f0d; }
+
+/* Меню */
+:root.graphite .tabbar { background: #171b23; }
+:root.graphite .tabbar a.active { color: var(--accent); }
+@media (max-width: 899px) { :root.graphite .tabbar { border-radius: 24px 24px 0 0; border: 1px solid var(--border); border-bottom: 0; box-shadow: 0 -8px 24px rgba(0,0,0,.35); } }
+
+/* Начална карта в „Нов“ изглед */
+:root.graphite .hero { background: radial-gradient(75% 120% at 90% 40%, rgba(244,171,143,.18), transparent 70%), var(--card-bg); border: 1px solid var(--border); }
+:root.graphite .hero .sub, :root.graphite .hero .kpi .k, :root.graphite .hero .delta { color: var(--muted); }
+:root.graphite .hero .kpi { background: rgba(18,21,28,.6); }
+:root.graphite .hero .seg { background: #151922; }
+:root.graphite .hero .perday { border-top-color: var(--border); }
+:root.graphite .ring { background: conic-gradient(#b9b0dc 0, #f4ab8f var(--p), #3b414d var(--p) 100%); }
+:root.graphite .ring i { background: #20252f; }
+
+/* Ленти и графики: цветовете на категориите остават, но по-приглушени */
+:root.graphite .bar { background: #343a46; }
+:root.graphite .bars-svg rect:not(.tap) { filter: saturate(.85); }
+:root.graphite .donut circle, :root.graphite .legend .dot { filter: saturate(.62) brightness(1.18); }
+:root.graphite .badge { filter: saturate(.75) brightness(1.1); border-radius: 13px; }
+:root.graphite .donut text[y="25"] { font-weight: 400 !important; }
+:root.graphite .cal-d { border-radius: 13px; }
+
+/* Прозорци */
+:root.graphite .sheet { border-top: 1px solid var(--border); border-radius: 26px 26px 0 0; }
+@media (min-width: 900px) { :root.graphite .sheet { border: 1px solid var(--border); border-radius: 26px; } }
+:root.graphite #toast { background: #2c3340; color: var(--text); border: 1px solid var(--border); }
+:root.graphite .toast-undo { color: var(--accent); }
+:root.graphite .flow-box { background: #171b23; }
+:root.graphite .g-track { stroke: #3b414d; }
+:root.graphite .g-s1 { stop-color: #b9b0dc; }
+:root.graphite .g-hero { background: radial-gradient(75% 120% at 88% 45%, rgba(244,171,143,.17), transparent 70%), var(--card-bg); }
