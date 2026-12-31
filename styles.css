@@ -614,7 +614,8 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 .flow-line .fe { stroke: var(--expense); } .flow-line .fs { stroke: var(--savings); }
 .flow-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
-/* ---- Стил „Графит“ (v51) ---- */:root.graphite {
+/* ---- Стил „Графит“ (v51) ---- */
+:root.graphite {
   --bg: #12151c; --surface: #1e232d; --surface-2: #2a303c; --text: #f1f3f8; --muted: #a9b1c0;
   --border: rgba(190,205,235,.13); --accent: #f4ab8f; --accent-soft: #40322f; --income: #9fd3b0; --expense: #f4ab8f;
   --savings: #97c0ee; --warn: #ecc168; --danger: #f28b86; --ok: #9fd3b0; --radius: 22px;
@@ -689,3 +690,28 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 :root.graphite .g-track { stroke: #3b414d; }
 :root.graphite .g-s1 { stop-color: #b9b0dc; }
 :root.graphite .g-hero { background: radial-gradient(75% 120% at 88% 45%, rgba(244,171,143,.17), transparent 70%), var(--card-bg); }
+
+/* Дълбочина (v52): основната карта е тъмна, с преливане от студено към топло;
+   малките карти върху нея са по-светли, със светъл горен ръб и мека сянка отдолу. */
+:root.graphite {
+  --bg: #11151d;
+  --card-bg: radial-gradient(85% 65% at 62% 72%, rgba(244,171,143,.115), transparent 72%), radial-gradient(70% 60% at 8% 0, rgba(120,150,205,.10), transparent 72%), linear-gradient(170deg, #1a1f29, #14181f 55%, #171a21);
+  --raise-bg: linear-gradient(160deg, #282e3a, #1f242e 52%, #1b1f28);
+  --raise: 0 16px 24px -4px rgba(0,0,0,.68), 0 5px 9px rgba(0,0,0,.36), inset 0 1px 0 rgba(255,255,255,.075), inset 1px 0 0 rgba(255,255,255,.025);
+  --raise-sm: 0 7px 12px -2px rgba(0,0,0,.50), 0 2px 4px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.08);
+  --shadow: 0 16px 30px -10px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.045);
+}
+:root.graphite .flow-box, :root.graphite .kpi, :root.graphite .hero .kpi, :root.graphite .recon-box, :root.graphite .review-pts > div, :root.graphite .sync-last { background: var(--raise-bg); border: 1px solid rgba(190,205,235,.12); border-radius: 20px; box-shadow: var(--raise); }
+:root.graphite .btn:not(.primary):not(.danger), :root.graphite .icon-btn, :root.graphite .chip:not(.on), :root.graphite .g-pill, :root.graphite .cat-opt:not(.on) { background: var(--raise-bg); box-shadow: var(--raise-sm); }
+:root.graphite .btn.primary, :root.graphite .fab { box-shadow: 0 9px 18px -3px rgba(0,0,0,.5), 0 4px 14px rgba(244,171,143,.18), inset 0 1px 0 rgba(255,255,255,.4); }
+:root.graphite .badge { box-shadow: var(--raise-sm); }
+:root.graphite .btn:active, :root.graphite .icon-btn:active, :root.graphite .chip:active { box-shadow: inset 0 2px 6px rgba(0,0,0,.45); }
+/* Превключватели, полета и ленти са вдлъбнати, избраното изпъква */
+:root.graphite .seg, :root.graphite .hero .seg, :root.graphite .input { background-color: #12161e; box-shadow: inset 0 2px 5px rgba(0,0,0,.45), 0 1px 0 rgba(255,255,255,.035); }
+:root.graphite .seg button.on { box-shadow: 0 3px 8px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.35); }
+:root.graphite .bar { background: #12161e; box-shadow: inset 0 1px 3px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.04); }
+/* Скалата: диск с меки кръгове светлина около него */
+:root.graphite .g-hero { overflow: hidden; background: linear-gradient(100deg, #1e2430, #1a1f29 55%, #211f26); }
+:root.graphite .gauge { background: radial-gradient(circle at 50% 45%, #2b2d36, #23252e 60%, #2a272d); border-color: rgba(244,200,185,.20); box-shadow: 0 0 0 14px rgba(244,171,143,.055), 0 0 0 32px rgba(244,171,143,.04), 0 0 70px 34px rgba(244,171,143,.07), 0 12px 24px rgba(0,0,0,.35); }
+:root.graphite .g-track { stroke: #44464f; }
+:root.graphite .flow-two { gap: 14px; }
