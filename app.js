@@ -819,6 +819,18 @@ function loanCategory() {
   if (other >= 0) S.categories.splice(other, 0, c); else S.categories.push(c);
   return c.id;
 }
+// Премества още неплатените записи на кредита за текущия месец на деня на плащане от кредита. Връща броя преместени.
+function moveLoanTx(it) {
+  if (!it?.loan) return 0;
+  const cur = periodRange(0), date = dayInPeriod(cur, it.loan.payDay);
+  let n = 0;
+  for (const b of S.recurring || []) {
+    if (b.loanId !== it.id) continue;
+    const t = S.transactions.find((x) => x.id === `rec-${b.id}-${cur.start}`);
+    if (t && t.date >= today() && t.date !== date) { t.date = date; n++; }
+  }
+  return n;
+}
 // Поддържа повтарящите се сметки „вноска“ и „застраховка“ за всеки кредит в Личен баланс.
 function syncLoanRecurring(addCurrent) {
   S.recurring = S.recurring || [];
@@ -884,10 +896,11 @@ function saveRec() {
   S.recurring = S.recurring || [];
   if (F.id) {
     const b = S.recurring.find((x) => x.id === F.id);
+    const dayChanged = (b.day || null) !== day;
     Object.assign(b, { name, categoryId, amount, day });
-    // Записът за текущия месец, ако още е без сума, взима новия ден на плащане
+    // Записът за текущия месец, ако още е без сума или предстои, взима новия ден на плащане
     const cur = periodRange(0), t = S.transactions.find((x) => x.id === `rec-${b.id}-${cur.start}`);
-    if (t && !t.amount) t.date = day ? dayInPeriod(cur, day) : cur.start;
+    if (t && (!t.amount || (dayChanged && t.date >= today()))) t.date = day ? dayInPeriod(cur, day) : cur.start;
   } else {
     const b = { id: uid(), name, categoryId, amount, day };
     S.recurring.push(b);
@@ -3221,7 +3234,8 @@ function saveNw() {
   if (old?.auto && rec.link !== old.link) { S.nw.skip = [...(S.nw.skip || []), old.link]; rec.auto = false; } // сменена ръчно — не я връщаме
   if (old) Object.assign(old, rec); else NW().items.push({ id: uid(), ...rec });
   const n = F.group === 'liab' || F.id ? syncLoanRecurring(true) : 0;
-  save(); closeSheet(); render(); toast(n ? `Запазено ✓ · добавени ${n} плащания за този месец` : 'Запазено ✓');
+  const moved = old ? moveLoanTx(old) : 0;
+  save(); closeSheet(); render(); toast(n ? `Запазено ✓ · добавени ${n} плащания за този месец` : moved ? `Запазено ✓ · преместени ${moved} плащания за този месец` : 'Запазено ✓');
 }
 
 // ==================== КРЕДИТИ (погасителен план) ====================
@@ -4099,6 +4113,15 @@ function applyTheme() {
 }
 
 // ---------- Събития ----------
+// Светлината върху бутоните в „Графит“ следва курсора; празният touchstart кара iPhone да показва натискането.
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || !document.documentElement.classList.contains('graphite')) return;
+  const b = e.target.closest?.('button, .tabbar a'); if (!b) return;
+  const r = b.getBoundingClientRect();
+  b.style.setProperty('--mx', `${Math.round(e.clientX - r.left)}px`);
+  b.style.setProperty('--my', `${Math.round(e.clientY - r.top)}px`);
+}, { passive: true });
+document.addEventListener('touchstart', () => {}, { passive: true });
 document.addEventListener('click', (e) => {
   if (e.target.classList?.contains('sheet-backdrop')) { closeSheet(); return; }
   const el = e.target.closest('[data-action]');

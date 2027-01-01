@@ -702,10 +702,9 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
   --shadow: 0 16px 30px -10px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.045);
 }
 :root.graphite .flow-box, :root.graphite .kpi, :root.graphite .hero .kpi, :root.graphite .recon-box, :root.graphite .review-pts > div, :root.graphite .sync-last { background: var(--raise-bg); border: 1px solid rgba(190,205,235,.12); border-radius: 20px; box-shadow: var(--raise); }
-:root.graphite .btn:not(.primary):not(.danger), :root.graphite .icon-btn, :root.graphite .chip:not(.on), :root.graphite .g-pill, :root.graphite .cat-opt:not(.on) { background: var(--raise-bg); box-shadow: var(--raise-sm); }
+:root.graphite .btn:where(:not(.primary, .danger)), :root.graphite .icon-btn, :root.graphite .chip:where(:not(.on)), :root.graphite .g-pill, :root.graphite .cat-opt:where(:not(.on)) { background: var(--raise-bg); box-shadow: var(--raise-sm); }
 :root.graphite .btn.primary, :root.graphite .fab { box-shadow: 0 9px 18px -3px rgba(0,0,0,.5), 0 4px 14px rgba(244,171,143,.18), inset 0 1px 0 rgba(255,255,255,.4); }
 :root.graphite .badge { box-shadow: var(--raise-sm); }
-:root.graphite .btn:active, :root.graphite .icon-btn:active, :root.graphite .chip:active { box-shadow: inset 0 2px 6px rgba(0,0,0,.45); }
 /* Превключватели, полета и ленти са вдлъбнати, избраното изпъква */
 :root.graphite .seg, :root.graphite .hero .seg, :root.graphite .input { background-color: #12161e; box-shadow: inset 0 2px 5px rgba(0,0,0,.45), 0 1px 0 rgba(255,255,255,.035); }
 :root.graphite .seg button.on { box-shadow: 0 3px 8px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.35); }
@@ -715,3 +714,27 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 :root.graphite .gauge { background: radial-gradient(circle at 50% 45%, #2b2d36, #23252e 60%, #2a272d); border-color: rgba(244,200,185,.20); box-shadow: 0 0 0 14px rgba(244,171,143,.055), 0 0 0 32px rgba(244,171,143,.04), 0 0 70px 34px rgba(244,171,143,.07), 0 12px 24px rgba(0,0,0,.35); }
 :root.graphite .g-track { stroke: #44464f; }
 :root.graphite .flow-two { gap: 14px; }
+
+/* Бутони (v54): при посочване светват отвътре откъм курсора (--mx/--my идват от app.js) и хвърлят цветен отблясък; при натискане хлътват. */
+@property --ha { syntax: '<number>'; inherits: false; initial-value: 0; }
+:root.graphite :is(.btn, .icon-btn, .chip, .cat-opt, .fab, .seg button, .emoji-grid button, .tabbar a) {
+  --hv: 244,171,143;
+  --glow: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(var(--hv), calc(var(--ha) * .46)), rgba(var(--hv), calc(var(--ha) * .13)) 75%);
+  transition: --ha .22s, box-shadow .18s, border-color .18s, translate .12s, scale .12s, filter .18s;
+}
+:root.graphite :is(.btn, .icon-btn, .chip, .cat-opt):where(:not(.primary, .danger, .on)) { background: var(--glow), var(--raise-bg); }
+:root.graphite .btn.danger { --hv: 242,139,134; background: var(--glow); }
+:root.graphite :is(.seg button, .tabbar a, .emoji-grid button):where(:not(.on, .active, .fab)) { background-image: var(--glow); }
+:root.graphite :is([data-type="deposit"], [data-v="income"], [data-v="in"], [data-v="buy"]) { --hv: 159,211,176 !important; }
+:root.graphite :is([data-type="value"], [data-v="fund"], [data-v="savings"], [data-v="included"], [data-v="only"]) { --hv: 151,192,238 !important; }
+:root.graphite [data-v="separate"] { --hv: 185,176,220 !important; }
+:root.graphite .tabbar a { border-radius: 14px; }
+@media (hover: hover) and (pointer: fine) {
+  /* само малките бутони по екраните: без формите (.sheet), големите бутони и менюто */ :root.graphite :is(.btn, .icon-btn, .chip, .seg button):hover:where(:not(:disabled, .block, .sheet *)) { --ha: 1; }
+  :root.graphite :is(.btn, .icon-btn, .chip):hover:where(:not(:disabled, .block, .sheet *)) { border-color: rgba(var(--hv), .55); box-shadow: 0 9px 16px -3px rgba(0,0,0,.55), 0 3px 18px rgba(var(--hv), .24), inset 0 1px 0 rgba(255,255,255,.16), inset 0 -8px 12px -8px rgba(0,0,0,.45); }
+  :root.graphite .btn.primary:hover:where(:not(:disabled, .block, .sheet *)) { background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(255,255,255,.5), transparent 72%), linear-gradient(145deg, #f8bda5, #e6957a); box-shadow: 0 10px 18px -3px rgba(0,0,0,.5), 0 4px 24px rgba(244,171,143,.42), inset 0 1px 0 rgba(255,255,255,.55), inset 0 -8px 12px -8px rgba(120,50,25,.5); }
+  :root.graphite :is(.seg button.on, .chip.on):hover:where(:not(.sheet *)) { filter: brightness(1.13); }
+}
+:root.graphite :is(.btn, .icon-btn, .chip, .cat-opt, .fab, .emoji-grid button):active:where(:not(:disabled)) { translate: 0 1px; scale: .97; border-color: rgba(0,0,0,.35); box-shadow: inset 0 4px 9px rgba(0,0,0,.62), inset 0 1px 2px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.05); transition-duration: .22s, .04s, .04s, .04s, .04s, .04s; }
+:root.graphite :is(.btn.primary, .fab):active:where(:not(:disabled)) { box-shadow: inset 0 4px 9px rgba(110,45,22,.6), 0 1px 0 rgba(255,255,255,.05); }
+:root.graphite .seg button:active { box-shadow: inset 0 3px 7px rgba(0,0,0,.5); }
