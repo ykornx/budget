@@ -335,9 +335,20 @@ details.field > summary { list-style-position: inside; }
 @media (max-width: 520px) { .lnt th:nth-child(1), .lnt td:nth-child(1) { display: none; } .lnt { font-size: 12px; } }
 /* Месечен преглед и отчети */
 .review h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 16px 0 4px; text-transform: uppercase; letter-spacing: .03em; }
-.review-pts { margin-top: 12px; display: grid; gap: 6px; font-size: 14px; }
+.review-pts { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 14px; }
 .review-pts > div { padding: 8px 10px; background: var(--surface-2); border-radius: 10px; }
-.review-home { border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.review-home, .recon-home { border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.review-pts .xrow > span:first-child { white-space: normal; overflow-wrap: anywhere; }
+.review-pts .xrow .num { flex: none; }
+/* Таблици на тесен екран: лимитът слиза под сумата, страницата не се разтяга */
+.tscroll { overflow-x: auto; }
+.cats .lim { display: none; font-size: 11.5px; font-weight: 400; }
+@media (max-width: 520px) {
+  .tscroll table.simple { font-size: 13px; }
+  .tscroll table.simple th { white-space: normal; vertical-align: bottom; }
+  .cats th:nth-child(4), .cats td:nth-child(4) { display: none; }
+  .cats .lim { display: block; }
+}
 table.simple.mt tr.avg td { font-weight: 700; border-top: 2px solid var(--border); }
 .rate { display: inline-block; width: 36px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin-right: 6px; vertical-align: middle; }
 .rate > span { display: block; height: 100%; background: var(--savings); }
@@ -738,3 +749,7 @@ body.no-anim *, body.no-anim *::before, body.no-anim *::after { animation: none 
 :root.graphite :is(.btn, .icon-btn, .chip, .cat-opt, .fab, .emoji-grid button):active:where(:not(:disabled)) { translate: 0 1px; scale: .97; border-color: rgba(0,0,0,.35); box-shadow: inset 0 4px 9px rgba(0,0,0,.62), inset 0 1px 2px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.05); transition-duration: .22s, .04s, .04s, .04s, .04s, .04s; }
 :root.graphite :is(.btn.primary, .fab):active:where(:not(:disabled)) { box-shadow: inset 0 4px 9px rgba(110,45,22,.6), 0 1px 0 rgba(255,255,255,.05); }
 :root.graphite .seg button:active { box-shadow: inset 0 3px 7px rgba(0,0,0,.5); }
+
+/* Предстоящи сметки и обща сума (v57) */
+.xplan > * { opacity: .55; }
+.rec-total b.num { font-size: 24px; }

@@ -528,16 +528,20 @@ function periodRange(offset = 0) {
 }
 const inR = (date, r) => date >= r.start && date < r.end;
 
+// Повтаряща се сметка с дата след днес: вижда се като предстояща, но става разход чак в деня на плащане.
+const isPlanned = (t) => !!t.recurringId && t.type === 'expense' && t.date > today();
+const planLine = (s) => (s.planned > 0 ? `<div class="delta soon">⏳ предстоящи сметки ${money(s.planned)} — не са включени</div>` : '');
 function summary(r) {
-  const key = r.start + '|' + r.end, cache = M().sum;
+  const key = r.start + '|' + r.end + '|' + today(), cache = M().sum;
   if (!cache.has(key)) cache.set(key, calcSummary(r));
   return cache.get(key);
 }
 function calcSummary(r) {
-  let income = 0, expense = 0, deposits = 0, withdrawals = 0;
+  let income = 0, expense = 0, deposits = 0, withdrawals = 0, planned = 0;
   const byCat = {}, byTop = {}, byFund = {};
   for (const t of txIn(r)) {
     if (!inR(t.date, r)) continue;
+    if (isPlanned(t)) { planned += t.amount; continue; }
     if (t.type === 'income') income += t.amount; else expense += t.amount;
     for (const p of parts(t)) {
       byCat[p.categoryId] = (byCat[p.categoryId] || 0) + p.amount;
@@ -554,7 +558,7 @@ function calcSummary(r) {
   }
   const savings = round2(deposits - withdrawals);
   income = round2(income); expense = round2(expense);
-  return { income, expense, deposits: round2(deposits), withdrawals: round2(withdrawals), savings, free: round2(income - expense - savings), byCat, byTop, byFund };
+  return { income, expense, deposits: round2(deposits), withdrawals: round2(withdrawals), savings, free: round2(income - expense - savings), planned: round2(planned), byCat, byTop, byFund };
 }
 
 function avgMonthlyExpense(n = 6) {
@@ -671,7 +675,7 @@ function coinsValue(f, before) {
 function fundEvents(f) {
   const ev = S.fundOps.filter((o) => o.fundId === f.id).map((o) => ({ ...o }));
   for (const t of S.transactions) {
-    if (t.type !== 'expense') continue;
+    if (t.type !== 'expense' || isPlanned(t)) continue;
     for (const p of parts(t)) {
       if (p.amount && cat(p.categoryId)?.fundId === f.id) ev.push({ id: t.id, tx: true, fundId: f.id, type: 'deposit', amount: p.amount, date: t.date, ts: t.ts || 0, note: [catName(p.categoryId), t.merchant || t.note].filter(Boolean).join(' · ') });
     }
@@ -856,9 +860,18 @@ function syncLoanRecurring(addCurrent) {
 }
 const recAmount = (b) => { if (!b.loanId) return b.amount; const L = NW().items.find((x) => x.id === b.loanId)?.loan; return L ? (b.part === 'insurance' ? L.insurance : L.payment) : null; };
 
+// Обща сума на всички сметки на месец; за тези без фиксирана сума — според последното им плащане.
+function recTotalCard(list) {
+  if (!list.length) return '';
+  const fix = round2(list.reduce((a, b) => a + (recAmount(b) || 0), 0)), open = list.filter((b) => !(recAmount(b) > 0));
+  const lastAmt = (b) => S.transactions.filter((x) => x.recurringId === b.id && x.amount > 0).sort(byDateDesc)[0]?.amount || 0;
+  const est = round2(open.reduce((a, b) => a + lastAmt(b), 0)), none = open.filter((b) => !lastAmt(b)).length;
+  return `<div class="card rec-total"><div class="row between"><div><div class="small muted">Общо на месец</div><div class="small muted">${list.length} ${list.length === 1 ? 'сметка' : 'сметки'}</div></div><b class="num">${money(round2(fix + est))}</b></div>
+    ${open.length ? `<div class="small muted" style="margin-top:8px">${est ? `${money(fix)} с фиксирана сума + около ${money(est)} за тези без сума, според последното им плащане.` : ''}${none ? ` ${none === 1 ? '1 сметка още няма' : `${none} сметки още нямат`} нито една въведена сума и не ${none === 1 ? 'е включена' : 'са включени'}.` : ''}</div>` : ''}</div>`;
+}
 function viewRecurring() {
   const list = S.recurring || [];
-  return `<div class="header"><a href="#/settings" class="link-btn" style="text-decoration:none">‹ Настройки</a></div><h1>Повтарящи се сметки</h1>
+  return `<div class="header"><a href="#/settings" class="link-btn" style="text-decoration:none">‹ Настройки</a></div><h1>Повтарящи се сметки</h1>${recTotalCard(list)}
     <p class="muted small">В началото на всеки месец тези сметки се добавят сами в Записи и в Таблицата — без сума (или с фиксираната сума). Когато платиш, отвори записа и въведи сумата.</p>
     ${list.length ? `<div class="card" style="padding:4px 14px"><ul class="list">${list.map((b) => { const c = cat(b.categoryId) || { icon: '❔', color: '#475569' }, amt = recAmount(b); return `<li class="item" data-action="edit-rec" data-id="${b.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(b.name)}</div><div class="s">${esc(catName(b.categoryId))}${b.day ? ` · на ${b.day}-о число` : ''}${b.loanId ? ' · 🔗 от кредита' : ''}</div></div>${amt ? `<span class="num">${money(amt)}</span>` : '<span class="nosum">без сума</span>'}</li>`; }).join('')}</ul></div>` : empty('🔁', 'Няма повтарящи се сметки.')}
     <button class="btn primary block" data-action="new-rec" style="margin-top:12px">＋ Нова повтаряща се сметка</button>
@@ -882,7 +895,7 @@ function openRec(id) {
     <label class="field"><span>Фиксирана сума (по желание)</span><input class="input num" id="r-amount" inputmode="decimal" placeholder="празно = без сума" value="${esc(b?.amount ? fmtInput(b.amount) : '')}"></label>
     <p class="hint">Остави сумата празна за сметки, които са различни всеки месец (ток, вода). Промяната важи за следващите месеци.</p>
     <label class="field"><span>Плаща се на (за напомняне)</span><select class="input" id="r-day"><option value="">— без конкретен ден —</option>${Array.from({ length: 31 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${b?.day === d ? 'selected' : ''}>${d}-о число</option>`).join('')}</select></label>
-    <p class="hint">С ден на плащане сметката излиза в „🔔 Плащания“ на началния екран 5 дни преди срока и остава там, докато не въведеш сумата.</p>
+    <p class="hint">С ден на плащане сметката излиза в „🔔 Плащания“ на началния екран 5 дни преди срока и остава там, докато не въведеш сумата. Като разход се отчита чак в деня на плащане. Ако платиш по-рано, смени датата на записа.</p>
     <div class="sheet-actions">${b ? '<button class="btn danger" data-action="del-rec">Изтрий</button>' : ''}<button class="btn primary" data-action="save-rec">Запази</button></div>`);
   if (!b) setTimeout(() => $('#r-name')?.focus(), 60);
 }
@@ -930,17 +943,17 @@ function balancesCard(r, s) {
   }
   const total = balTotal(b);
   const accs = (S.accounts || []).filter((a) => !a.archived || b[a.id] != null);
-  const end = round2(total + s.free);
+  const end = round2(total + s.free - s.planned);
   // сверка: за текущия месец — ръчна; за минал — спрямо въведеното в началото на следващия
   const rc = (S.recon || {})[r.start];
   const nextB = r.offset < 0 ? balancesFor(periodRange(r.offset + 1)) : null;
   const diffTxt = (d) => (Math.abs(d) < 0.01 ? '<span class="pos">✓ съвпада</span>' : `<span class="${d < 0 ? 'neg' : 'pos'}">разлика ${money(d, true)}</span>`);
-  const reconLine = r.offset === 0 && rc ? `<div class="small" style="margin-top:6px">Сверено на ${dmy(rc.date)}: ${diffTxt(rc.diff)}</div>`
+  const reconLine = r.offset === 0 && rc ? `<div class="small" style="margin-top:6px">Сверено на ${dmy(rc.date)}: ${diffTxt(rc.diff)}${Object.keys(reconLog(r.start)).length > 1 ? `<div class="muted" style="margin-top:2px">По-рано: ${Object.entries(reconLog(r.start)).filter(([k]) => k !== rc.date).sort().map(([k, v]) => `${dmy(k).slice(0, 5)} ${Math.abs(v.diff) < 0.01 ? '✓' : money(v.diff, true)}`).join(' · ')}</div>` : ''}</div>`
     : nextB ? `<div class="small" style="margin-top:6px">Реално в началото на следващия месец: <b class="num">${money(balTotal(nextB))}</b> · ${diffTxt(round2(balTotal(nextB) - end))}</div>` : '';
   return `<div class="card"><div class="row between"><h2 style="margin:0">Наличност в началото</h2><span class="row" style="gap:6px">${r.offset === 0 ? `<button class="btn sm primary" data-action="recon-open">Свери</button>` : ''}<button class="btn sm" data-action="edit-balances">Промени</button></span></div>
     <div style="margin-top:8px">${accs.map((a) => `<div class="row between small" style="padding:4px 0"><span>${esc(a.icon)} ${esc(a.name)}</span><span class="num">${b[a.id] != null ? money(b[a.id]) : '—'}</span></div>`).join('')}
       <div class="row between" style="padding:6px 0 0;border-top:1px solid var(--border);margin-top:4px;font-weight:700"><span>Общо</span><span class="num">${money(total)}</span></div></div>
-    <div class="small muted" style="margin-top:8px">Очаквано в края: ${money(total)} ${s.free < 0 ? '−' : '+'} ${money(Math.abs(s.free))} свободен остатък = <b class="num" style="color:var(--text)">${money(end)}</b></div>${reconLine}</div>`;
+    <div class="small muted" style="margin-top:8px">Очаквано в края: ${money(total)} ${s.free < 0 ? '−' : '+'} ${money(Math.abs(s.free))} свободен остатък${s.planned > 0 ? ` − ${money(s.planned)} предстоящи сметки` : ''} = <b class="num" style="color:var(--text)">${money(end)}</b></div>${reconLine}</div>`;
 }
 
 // ---------- Сверка с банката ----------
@@ -951,16 +964,32 @@ function reconExpected(r) {
   const s = summary(upto);
   return { start: balTotal(b), flow: s.free, expected: round2(balTotal(b) + s.free) };
 }
+// Сверките през месеца се пазят по дата: S.recon[начало].log = { 'ГГГГ-ММ-ДД': { vals, diff } }
+const reconLog = (key) => { const rc = (S.recon || {})[key]; return rc ? rc.log || { [rc.date]: { vals: rc.vals, diff: rc.diff } } : {}; };
+const reconPrev = (key) => { const L = reconLog(key), d = Object.keys(L).filter((k) => k < today()).sort().pop(); return d && L[d].diff != null ? { date: d, ...L[d] } : null; };
+function setRecon(key, vals, diff) {
+  S.recon = S.recon || {};
+  S.recon[key] = { date: today(), vals, diff, log: { ...reconLog(key), [today()]: { vals, diff } } };
+}
+// Седмично подсещане: 7 дни след последната сверка (или след началото на месеца)
+function reconRemindCard() {
+  if (UI.offset !== 0 || S.settings.reconWeekly === false || (S.settings.reconSnooze || '') > today()) return '';
+  const r = periodRange(0), rc = (S.recon || {})[r.start], n = -daysFrom(rc?.date || r.start);
+  if (!activeAccounts().length || !balancesFor(r) || n < 7) return '';
+  return `<div class="card recon-home"><div class="row between" style="gap:8px"><div><div class="t" style="font-weight:700">🧮 Време е за седмична сверка</div>
+      <div class="small muted">${rc ? `Последната беше преди ${nDays(n)}.` : 'Този месец още не си сверявал/а.'} Преброй парите и виж дали излизат.</div></div>
+    <span class="row" style="gap:6px"><button class="btn sm primary" data-action="recon-open">Свери</button><button class="btn sm" data-action="recon-later">Утре</button></span></div></div>`;
+}
 function openRecon() {
   const r = periodRange(0);
   if (!balancesFor(r)) { toast('Първо въведи наличността в началото на месеца'); openBalances(); return; }
-  const prev = (S.recon || {})[r.start]?.vals || {};
+  const rc = (S.recon || {})[r.start], old = rc?.vals || {}, prev = rc?.date === today() ? old : {}; // старите суми са само за ориентир
   F = { form: 'recon', key: r.start };
   const accs = activeAccounts();
   const E = reconExpected(r);
-  openSheet(`${sheetHead('Сверка с банката')}
+  openSheet(`${sheetHead('Сверка на парите')}
     <p class="small muted" style="margin:0">Въведи колко реално имаш в момента. Приложението ще сравни с очакваното по записите.</p>
-    ${accs.map((a) => `<label class="field"><span>${esc(a.icon)} ${esc(a.name)} — сега</span><input class="input num" inputmode="decimal" data-rc="${a.id}" placeholder="0,00" value="${esc(prev[a.id] != null ? fmtInput(prev[a.id]) : '')}"></label>`).join('')}
+    ${accs.map((a) => `<label class="field"><span>${esc(a.icon)} ${esc(a.name)} — сега</span><input class="input num" inputmode="decimal" data-rc="${a.id}" placeholder="${old[a.id] != null && rc.date !== today() ? `на ${dmy(rc.date).slice(0, 5)}: ${esc(fmtInput(old[a.id]))}` : '0,00'}" value="${esc(prev[a.id] != null ? fmtInput(prev[a.id]) : '')}"></label>`).join('')}
     <div class="recon-box">
       <div class="xrow"><span>Наличност в началото</span><span class="num">${money(E.start)}</span></div>
       <div class="xrow"><span>Записано движение до днес</span><span class="num">${money(E.flow, true)}</span></div>
@@ -988,20 +1017,24 @@ function updateRecon() {
   $('#rc-hint').innerHTML = !has ? '' : Math.abs(diff) < 0.01 ? 'Всичко е записано. 👍'
     : diff < 0 ? `Имаш с ${money(-diff)} по-малко от очакваното — вероятно има незаписан разход (или приход, записан два пъти). Провери извлечението или запиши разликата като разход.`
     : `Имаш с ${money(diff)} повече от очакваното — вероятно има незаписан приход (или разход, записан два пъти).`;
+  const pv = reconPrev(F.key);
+  if (has && pv) {
+    const ch = round2(diff - pv.diff), dt = dmy(pv.date).slice(0, 5);
+    if (Math.abs(diff) >= 0.01 || Math.abs(ch) >= 0.01) $('#rc-hint').innerHTML += `<br><b>${Math.abs(ch) < 0.01 ? `Разликата е същата като на ${dt}: всичко след това е записано точно.` : `От сверката на ${dt} насам разликата се е променила с ${money(ch, true)} — провери само записите след тази дата.`}</b>`;
+  }
   $('#rc-diff-btn').hidden = !has || Math.abs(diff) < 0.01;
 }
 function saveRecon() {
   const vals = reconRead();
   if (!Object.keys(vals).length) { toast('Въведи поне една наличност'); return; }
   updateRecon();
-  S.recon = S.recon || {};
-  S.recon[F.key] = { date: today(), vals, diff: F.diff };
+  setRecon(F.key, vals, F.diff);
   save(); closeSheet(); render(); toast('Сверката е запазена ✓');
 }
 function reconAddDiff() {
   updateRecon();
   const d = F.diff; if (!d) return;
-  const vals = reconRead(); S.recon = S.recon || {}; S.recon[F.key] = { date: today(), vals, diff: 0 };
+  setRecon(F.key, reconRead(), 0);
   save();
   openEntry(null, { type: d < 0 ? 'expense' : 'income' });
   F.amount = fmtInput(Math.abs(d)); F.note = 'Разлика при сверка'; renderEntry();
@@ -1362,7 +1395,7 @@ function viewHome() {
   const shownExp = mode === 'included' ? round2(s.expense + s.savings) : s.expense;
   const prevExp = mode === 'included' ? prev.expense + prev.savings : prev.expense;
   const delta = prevExp > 0 ? Math.round(((shownExp - prevExp) / prevExp) * 100) : null;
-  // Предстоящи до края на текущия период (записи с дата след днес) — включени в сумите, но показани отделно
+  // Предстоящи до края на текущия период (ръчни записи с дата след днес) — включени в сумите, но показани отделно. Повтарящите се сметки са в s.planned и не са включени.
   const tmr = addDays(today(), 1);
   const up = r.start <= today() && tmr < r.end ? summary({ start: tmr, end: r.end }) : null;
   const upExp = up ? round2(up.expense + (mode === 'included' ? up.savings : 0)) : 0, upInc = up ? up.income : 0;
@@ -1406,19 +1439,20 @@ function viewHome() {
     const spentP = s.income > 0 ? Math.min(999, Math.round((shownExp / s.income) * 100)) : null;
     const perDay = left > 0 ? `<div class="perday">
         ${spentP !== null ? `<div class="ring" style="--p:${Math.min(100, spentP)}%"><i>${spentP}%</i></div>` : ''}
-        <div class="grow">${s.free > 0 ? `<div>Можеш да харчиш по <b class="num">${money(s.free / left)}</b> на ден</div>` : `<div>Харчено е <b class="num">${money(-s.free)}</b> над приходите</div>`}
+        <div class="grow">${s.free - s.planned > 0 ? `<div>Можеш да харчиш по <b class="num">${money((s.free - s.planned) / left)}</b> на ден</div>` : s.free > 0 ? '<div>Остатъкът е нужен за предстоящите сметки</div>' : `<div>Харчено е <b class="num">${money(-s.free)}</b> над приходите</div>`}
           <div class="small sub">Остават ${left} ${left === 1 ? 'ден' : 'дни'} до края на периода${spentP !== null ? ` · похарчени ${spentP}% от приходите` : ''}</div></div></div>` : '';
     return `<div class="home2"><div class="header"><h1>Бюджет</h1><span class="row" style="gap:6px"><button class="icon-btn" data-action="go-search" aria-label="Търси в записите" title="Търси в записите">🔍</button><button class="btn sm" data-action="qr-quick">📷 Бележка</button><button class="btn sm" data-action="open-table">▦ Таблица</button><a href="#/settings" class="icon-btn only-mobile" aria-label="Настройки" style="text-decoration:none">⚙️</a></span></div>
       ${periodBar(r)}
       ${reviewHomeCard()}
       ${expRemindHtml()}
+      ${reconRemindCard()}
       ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
       ${S.settings.homeStyle === 'gauge' ? gaugeHome({ s, mode, shownExp, delta, left, spentP, upLine, upInc, upExp }) : `<div class="card hero">
         <div class="row between"><span class="small sub">Свободен остатък</span><span class="row small sub" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
         <div class="big num">${money(s.free)}</div>
         <div class="kpis">
           <div class="kpi"><div class="k">Приходи</div><div class="v num">${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
-          <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num">${money(shownExp)}</div>${upLine(upExp, shownExp)}
+          <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num">${money(shownExp)}</div>${upLine(upExp, shownExp)}${planLine(s)}
             ${delta !== null ? `<div class="delta">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
           <div class="kpi"><div class="k">Спестени</div><div class="v num">${money(s.savings)}</div>${s.income > 0 ? `<div class="delta">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}${s.withdrawals > 0 ? `<div class="delta">↩ ${money(s.withdrawals)} изтеглени от фондове</div>` : ''}</div>
         </div>
@@ -1443,6 +1477,7 @@ function viewHome() {
     ${periodBar(r)}
     ${reviewHomeCard()}
     ${expRemindHtml()}
+      ${reconRemindCard()}
     ${needBackup ? `<div class="warnbox">${lb ? 'Последното резервно копие е отпреди повече от 30 дни.' : 'Още нямаш резервно копие на данните.'} <button class="link-btn" data-action="backup">Направи сега</button></div>` : ''}
     <div class="card">
       <div class="row between"><span class="muted small">Свободен остатък</span><span class="row small muted" style="gap:6px">Спестявания ${seg('home-mode', mode, [['separate', 'Отделно'], ['included', 'Включени']])}</span></div>
@@ -1450,7 +1485,7 @@ function viewHome() {
       <div class="kpis">
         <div class="kpi"><div class="k">Приходи</div><div class="v num pos">${money(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
         <div class="kpi"><div class="k">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="v num neg">${money(shownExp)}</div>
-          ${upLine(upExp, shownExp)}
+          ${upLine(upExp, shownExp)}${planLine(s)}
           ${delta !== null ? `<div class="delta ${delta > 0 ? 'neg' : 'pos'}">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
         <div class="kpi"><div class="k">Спестени</div><div class="v num sav">${money(s.savings)}</div>
           ${s.income > 0 ? `<div class="delta muted">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}${s.withdrawals > 0 ? `<div class="delta muted">↩ ${money(s.withdrawals)} изтеглени от фондове</div>` : ''}</div>
@@ -1488,7 +1523,7 @@ function gaugeHome({ s, mode, shownExp, delta, left, spentP, upLine, upInc, upEx
       <div class="flow-box flow-in"><div class="k">Приходи</div><div class="g-mid num pos">${nice(s.income)}</div>${upLine(upInc, s.income).replace('предстоят', 'очакват се')}</div>
       <svg class="flow-line" viewBox="0 0 320 26" preserveAspectRatio="none" aria-hidden="true"><path class="fe" d="M160 0V12H90Q80 12 80 20V26"/><path class="fs" d="M160 12H230Q240 12 240 20V26"/></svg>
       <div class="flow-two">
-        <div class="flow-box"><div class="k neg">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="g-mid num neg">${nice(shownExp)}</div>${upLine(upExp, shownExp)}
+        <div class="flow-box"><div class="k neg">${mode === 'included' ? 'Разходи + спест.' : 'Разходи'}</div><div class="g-mid num neg">${nice(shownExp)}</div>${upLine(upExp, shownExp)}${planLine(s)}
           ${delta !== null ? `<div class="delta muted">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}% спрямо предходния</div>` : ''}</div>
         <div class="flow-box"><div class="k sav">Спестени</div><div class="g-mid num sav">${nice(s.savings)}</div>${s.income > 0 ? `<div class="delta muted">${Math.round((s.savings / s.income) * 100)}% от приходите</div>` : ''}${s.withdrawals > 0 ? `<div class="delta muted">↩ ${money(s.withdrawals)} изтеглени от фондове</div>` : ''}</div>
       </div></div>`;
@@ -1661,13 +1696,13 @@ function filteredRecords() {
 }
 // Сборове на намереното. При избрана категория от разделен запис се брои само нейната част.
 function sumFound(list) {
-  let inc = 0, exp = 0, sav = 0;
+  let inc = 0, exp = 0, sav = 0, plan = 0;
   for (const x of list) {
     if (x.kind === 'fund') { sav += x.type === 'deposit' ? x.amount : -x.amount; continue; }
     const a = UI.cat ? parts(x).reduce((s, p) => s + (inCat(p.categoryId, UI.cat) ? p.amount : 0), 0) : x.amount;
-    if (x.type === 'income') inc += a; else exp += a;
+    if (isPlanned(x)) plan += a; else if (x.type === 'income') inc += a; else exp += a;
   }
-  return { inc: round2(inc), exp: round2(exp), sav: round2(sav) };
+  return { inc: round2(inc), exp: round2(exp), sav: round2(sav), plan: round2(plan) };
 }
 // Карта с общата сума над списъка — само при търсене, избрана категория/фонд или граници на сумата.
 function foundCard(list) {
@@ -1675,7 +1710,8 @@ function foundCard(list) {
   if (!list.length || !(q || UI.cat || min || max)) return '';
   const t = sumFound(list), has = (f) => list.some(f);
   const rows = [
-    has((x) => x.kind === 'tx' && x.type !== 'income') && ['Разходи', 'neg', t.exp],
+    has((x) => x.kind === 'tx' && x.type !== 'income' && !isPlanned(x)) && ['Разходи', 'neg', t.exp],
+    t.plan > 0 && ['Предстоящи', 'muted', t.plan],
     has((x) => x.kind === 'tx' && x.type === 'income') && ['Приходи', 'pos', t.inc],
     has((x) => x.kind === 'fund') && ['Спестени', 'sav', t.sav],
   ].filter(Boolean);
@@ -1684,10 +1720,10 @@ function foundCard(list) {
     <div class="fs">${rows.map(([k, c, v]) => `<div><span class="small muted">${rows.length > 1 ? k : `Общо ${k.toLowerCase()}`}</span> <b class="num ${c}">${money(v)}</b></div>`).join('')}</div></div>`;
 }
 function entriesTotals(list) {
-  const { inc, exp, sav } = sumFound(list);
+  const { inc, exp, sav, plan } = sumFound(list);
   let more = '';
   if (UI.search.trim() && UI.scope !== 'all') { const sc = UI.scope; UI.scope = 'all'; const n = filteredRecords().length; UI.scope = sc; if (n > list.length) more = `<div class="small muted" style="margin-top:6px">Още ${n - list.length} извън избрания период. <button type="button" class="link-btn small" data-action="ent-scope" data-v="all">Търси във всички записи</button></div>`; }
-  return `<div class="row wrap small muted" style="gap:14px;margin-top:10px"><span>${list.length} записа</span><span class="pos">+${money(inc)}</span><span class="neg">−${money(exp)}</span>${sav ? `<span class="sav">спест. ${money(sav)}</span>` : ''}</div>` + more;
+  return `<div class="row wrap small muted" style="gap:14px;margin-top:10px"><span>${list.length} записа</span><span class="pos">+${money(inc)}</span><span class="neg">−${money(exp)}</span>${sav ? `<span class="sav">спест. ${money(sav)}</span>` : ''}${plan ? `<span>⏳ предстоят ${money(plan)}</span>` : ''}</div>` + more;
 }
 function catChips(r) {
   const s = summary(r);
@@ -1718,20 +1754,21 @@ function entriesView(list) {
 function calendarView(list, r) {
   const T = today(), days = {};
   for (const x of list) {
-    const d = (days[x.date] = days[x.date] || { exp: 0, inc: 0, dep: 0, n: 0 });
+    const d = (days[x.date] = days[x.date] || { exp: 0, plan: 0, inc: 0, dep: 0, n: 0 });
     d.n++;
-    if (x.kind === 'tx') { if (x.type === 'income') d.inc += x.amount; else d.exp += x.amount; }
+    if (x.kind === 'tx') { if (x.type === 'income') d.inc += x.amount; else if (isPlanned(x)) d.plan += x.amount; else d.exp += x.amount; }
     else if (x.kind === 'fund' && x.type === 'deposit') d.dep += x.amount;
   }
   // При филтър „Приходи“ клетките се оцветяват в зелено по сумата на приходите, иначе — в оранжево по разходите.
   const incMode = UI.filter === 'income', key = incMode ? 'inc' : 'exp';
   const dates = []; for (let d = r.start; d < r.end; d = addDays(d, 1)) dates.push(d);
-  const max = Math.max(1, ...dates.map((d) => days[d]?.[key] || 0));
+  const valOf = (x) => (x ? (incMode ? x.inc : x.exp + x.plan) : 0); // предстоящите се виждат в клетката, но не влизат в сбора
+  const max = Math.max(1, ...dates.map((d) => valOf(days[d])));
   if (!UI.calDay || !inR(UI.calDay, r)) UI.calDay = inR(T, r) ? T : '';
   const lead = (parseD(r.start).getDay() + 6) % 7; // седмицата започва в понеделник
   const short = (v) => (v >= 1000 ? (v / 1000).toFixed(1).replace('.', ',') + 'х' : String(Math.round(v)));
   const cells = dates.map((d) => {
-    const x = days[d], dt = parseD(d), v = x?.[key] || 0, lvl = v ? Math.round(8 + (v / max) * 42) : 0;
+    const x = days[d], dt = parseD(d), v = valOf(x), lvl = v ? Math.round(8 + (v / max) * 42) : 0;
     const cls = ['cal-d', d === T ? 'today' : '', d > T ? 'fut' : '', d === UI.calDay ? 'sel' : ''].filter(Boolean).join(' ');
     return `<button type="button" class="${cls}" data-action="cal-day" data-v="${d}"${lvl ? ` style="--h:${lvl}%"` : ''}>
       <span class="dn">${dt.getDate()}${dt.getDate() === 1 || d === r.start ? ` <small>${MONTHS_S[dt.getMonth()]}</small>` : ''}</span>
@@ -1801,7 +1838,7 @@ function viewTable() {
   }
   for (const k in cells) cells[k].sort((a, b) => byDateAsc(a.t, b.t));
   const rows = Math.max(0, ...shown.map(({ c }) => (cells[c.id] || []).length)) + 1;
-  const colTotal = (id) => round2((cells[id] || []).reduce((a, x) => a + x.amount, 0));
+  const colTotal = (id) => round2((cells[id] || []).reduce((a, x) => a + (isPlanned(x.t) ? 0 : x.amount), 0));
 
   const head = shown.map(({ c, parent }) => `<th style="--cc:${esc(c.color)}"><div class="xh">${parent ? `<span class="xp">${esc(parent.name)} ›</span>` : ''}<span>${esc(c.icon)} ${esc(c.name)}</span></div></th>`).join('');
   let body = '';
@@ -1810,7 +1847,7 @@ function viewTable() {
       const x = (cells[c.id] || [])[i];
       if (x) {
         const label = x.t.merchant || x.t.note || '';
-        return `<td class="xc" data-action="edit-entry" data-id="${x.t.id}" title="${esc(dayLabel(x.t.date))}${label ? ' · ' + esc(label) : ''}"><span class="xd">${x.split ? '🧾 ' : ''}${esc(label)}</span>${x.amount ? `<span class="num">${money(x.amount)}</span>` : '<span class="nosum">—</span>'}</td>`;
+        return `<td class="xc${isPlanned(x.t) ? ' xplan' : ''}" data-action="edit-entry" data-id="${x.t.id}" title="${esc(dayLabel(x.t.date))}${label ? ' · ' + esc(label) : ''}"><span class="xd">${isPlanned(x.t) ? '⏳ ' : ''}${x.split ? '🧾 ' : ''}${esc(label)}</span>${x.amount ? `<span class="num">${money(x.amount)}</span>` : '<span class="nosum">—</span>'}</td>`;
       }
       if (i === (cells[c.id] || []).length) return `<td class="xc xadd" data-action="table-add" data-cat="${c.id}" aria-label="Нов разход в ${esc(catName(c.id))}">＋</td>`;
       return '<td class="xc xe"></td>';
@@ -1864,7 +1901,8 @@ function viewTable() {
           ${line('Разходи', '−' + money(s.expense), '', 'neg')}
           ${line('Към фондове (нето)', (s.savings < 0 ? '+' : '−') + money(Math.abs(s.savings)), '', 'sav')}
           ${line('Свободен остатък', money(s.free), '', 'xtot ' + (s.free < 0 ? 'neg' : ''))}
-          ${b ? line('Очаквано в края', money(round2(bt + s.free)), '', 'xtot') : ''}</div>
+          ${s.planned > 0 ? line('⏳ Предстоящи сметки (не са включени)', money(s.planned)) : ''}
+          ${b ? line('Очаквано в края', money(round2(bt + s.free - s.planned)), '', 'xtot') : ''}</div>
       </div>
     </div>`;
 }
@@ -1944,7 +1982,7 @@ function monthReview(r) {
   const mm = {};
   for (const t of txs) if (t.type === 'expense' && t.merchant) { const k = t.merchant.trim().toLowerCase(); (mm[k] ||= { name: t.merchant.trim(), sum: 0, n: 0 }); mm[k].sum += t.amount; mm[k].n++; }
   const merchants = Object.values(mm).sort((a, b) => b.sum - a.sum).slice(0, 5);
-  const big = txs.filter((t) => t.type === 'expense' && t.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 3);
+  const big = txs.filter((t) => t.type === 'expense' && t.amount > 0 && !isPlanned(t)).sort((a, b) => b.amount - a.amount).slice(0, 3);
   const over = orderedCats('expense').filter((c) => c.limit > 0 && ((c.parentId ? s.byCat[c.id] : s.byTop[c.id]) || 0) > c.limit);
   const ly = summary(periodRange(r.offset - 12));
   const noAmt = txs.filter((t) => !t.amount).length;
@@ -1960,6 +1998,7 @@ function reviewCard(r) {
   if (R.over.length) points.push(`⚠️ Превишени лимити: ${R.over.map((c) => `<b>${esc(c.name)}</b>`).join(', ')}`);
   if (R.big.length) points.push(`💸 ${R.big.length > 1 ? `Най-големите ${R.big.length} разхода` : 'Най-голям разход'}:${R.big.map((t) => `<div class="xrow" data-action="edit-entry" data-id="${t.id}" style="cursor:pointer;padding-left:22px"><span>${esc(t.merchant || catName(t.categoryId))} <span class="small muted">${dmy(t.date)}</span></span><b class="num">${money(t.amount)}</b></div>`).join('')}`);
   if (R.ly.expense > 0) points.push(`📅 Същият месец миналата година: разходи ${money(R.ly.expense)} (${pctNum((s.expense - R.ly.expense) / R.ly.expense)})`);
+  if (s.planned > 0) points.push(`⏳ Предстоящи сметки: ${money(s.planned)} — още не са включени в разходите`);
   if (R.noAmt) points.push(`✏️ ${R.noAmt} запис(а) без сума — <a href="#/entries">допълни ги</a>`);
   return `<div class="card review"><h2>Преглед — ${esc(r.label)}</h2>
     <div class="kpis" style="margin-top:0">${kpi('Приходи', money(s.income), 'pos', cmp(s.income, R.avgInc, true))}${kpi('Разходи', money(s.expense), 'neg', cmp(s.expense, R.avgExp, false))}
@@ -2208,7 +2247,7 @@ function openCatList(id, offset, ownOnly) {
   if (!c && !f) return;
   const inFund = (fid) => !!fid && (fid === id || fund(fid)?.parentId === id);
   const hit = (p) => (c ? (ownOnly ? p.categoryId === id : inCat(p.categoryId, id)) : inFund(cat(p.categoryId)?.fundId));
-  let total = 0;
+  let total = 0, plan = 0;
   const list = [];
   for (const x of records(r)) {
     if (x.kind === 'fund') { if (f && inFund(x.fundId)) { list.push(x); total += x.type === 'deposit' ? x.amount : -x.amount; } continue; }
@@ -2216,13 +2255,13 @@ function openCatList(id, offset, ownOnly) {
     const all = parts(x), ps = all.filter(hit);
     if (!ps.length) continue;
     const amount = round2(ps.reduce((a, p) => a + p.amount, 0));
-    total += amount;
+    if (isPlanned(x)) plan += amount; else total += amount;
     list.push(ps.length === all.length ? x : { ...x, amount, splits: ps, note: [x.note, `част от ${money(x.amount)}`].filter(Boolean).join(' · ') });
   }
   const o = c || f, cls = f ? 'sav' : c.type === 'income' ? 'pos' : 'neg';
   F = { form: 'catList' };
   openSheet(`${sheetHead(`${o.icon} ${o.name}`)}
-    <div class="row between" style="margin:2px 4px 10px"><span class="small muted">${esc(r.label)} · ${list.length} ${list.length === 1 ? 'запис' : 'записа'}</span><b class="num ${cls}" style="font-size:20px">${money(round2(total))}</b></div>
+    <div class="row between" style="margin:2px 4px 10px"><span class="small muted">${esc(r.label)} · ${list.length} ${list.length === 1 ? 'запис' : 'записа'}</span><span style="text-align:right"><b class="num ${cls}" style="font-size:20px">${money(round2(total))}</b>${plan ? `<div class="small muted">⏳ предстоят ${money(round2(plan))}</div>` : ''}</span></div>
     ${list.length ? `<div class="card" style="margin-top:0;padding:4px 14px"><ul class="list">${list.map(recordRow).join('')}</ul></div>` : empty('🗒️', 'Няма записи за този период.')}`);
 }
 
@@ -2314,9 +2353,9 @@ function viewReports() {
       </div>
       <div class="card">
         <h2>Разходи по категории</h2>
-        ${rows.length ? `<table class="simple"><thead><tr><th>Категория</th><th class="num">Този период</th><th class="num">Средно (${N} м.)</th><th class="num">Лимит</th></tr></thead><tbody>
-          ${rows.map((x) => `<tr data-action="goto" data-href="#/entries?cat=${x.c.id}" style="cursor:pointer"><td${x.c.parentId ? ' style="padding-left:22px" class="small"' : ''}>${x.c.parentId ? '↳ ' : ''}${esc(x.c.icon)} ${esc(x.c.name)}</td><td class="num ${x.c.limit && x.cur > x.c.limit ? 'neg' : ''}">${money(x.cur)}</td><td class="num muted">${money(x.avg)}</td><td class="num muted">${x.c.limit ? money(x.c.limit) : '—'}</td></tr>`).join('')}
-          </tbody></table>` : empty('📋', 'Още няма разходи.')}
+        ${rows.length ? `<div class="tscroll"><table class="simple cats"><thead><tr><th>Категория</th><th class="num">Този период</th><th class="num">Средно (${N} м.)</th><th class="num">Лимит</th></tr></thead><tbody>
+          ${rows.map((x) => `<tr data-action="goto" data-href="#/entries?cat=${x.c.id}" style="cursor:pointer"><td${x.c.parentId ? ' style="padding-left:22px" class="small"' : ''}>${x.c.parentId ? '↳ ' : ''}${esc(x.c.icon)} ${esc(x.c.name)}</td><td class="num ${x.c.limit && x.cur > x.c.limit ? 'neg' : ''}">${money(x.cur)}${x.c.limit ? `<div class="lim muted">от ${money(x.c.limit)}</div>` : ''}</td><td class="num muted">${money(x.avg)}</td><td class="num muted">${x.c.limit ? money(x.c.limit) : '—'}</td></tr>`).join('')}
+          </tbody></table></div>` : empty('📋', 'Още няма разходи.')}
       </div>
       ${trendCard(hist)}
       ${monthsTable(hist)}`;
@@ -2333,9 +2372,9 @@ function viewReports() {
         </div>
       </div>
       <div class="card"><h2>Фондове</h2>
-        ${funds.length ? `<table class="simple"><thead><tr><th>Фонд</th><th class="num">Този период</th><th class="num">Вложено</th><th class="num">Стойност</th></tr></thead><tbody>
+        ${funds.length ? `<div class="tscroll"><table class="simple"><thead><tr><th>Фонд</th><th class="num">Този период</th><th class="num">Вложено</th><th class="num">Стойност</th></tr></thead><tbody>
         ${funds.map((f) => { const st = fundStats(f); return `<tr data-action="goto" data-href="#/fund/${f.id}" style="cursor:pointer"><td${f.parentId ? ' style="padding-left:22px" class="small"' : ''}>${f.parentId ? '↳ ' : ''}${esc(f.icon)} ${esc(f.name)}${f.archived ? ' <span class="small muted">(архив)</span>' : ''}</td><td class="num">${money(f.parentId ? s.byFund[f.id] || 0 : fundFlow(s, f), true)}</td><td class="num muted">${money(st.contributed)}</td><td class="num">${money(st.current)}${st.gain ? `<div class="small ${st.gain > 0 ? 'pos' : 'neg'}">${money(st.gain, true)}</div>` : ''}</td></tr>`; }).join('')}
-        <tr><td><b>Общо</b></td><td></td><td></td><td class="num"><b>${money(totalNow)}</b></td></tr></tbody></table>` : empty('🏦', 'Няма фондове.')}
+        <tr><td><b>Общо</b></td><td></td><td></td><td class="num"><b>${money(totalNow)}</b></td></tr></tbody></table></div>` : empty('🏦', 'Няма фондове.')}
       </div>
       <div class="card"><div class="row between wrap" style="margin-bottom:10px"><h2 style="margin:0">Вноски по периоди</h2>${seg('report-months', String(N), [['6', '6 мес.'], ['12', '12 мес.']])}</div>
         ${barsSvg(hist, fundSeries)}</div>`;
@@ -2556,6 +2595,8 @@ function viewSettings() {
       <label class="field"><span>Начало на бюджетния месец</span>
         <select class="input" id="set-startday">${days.map((d) => `<option value="${d}" ${d === st.monthStartDay ? 'selected' : ''}>${d === 1 ? '1-во число (календарен месец)' : d + '-о число'}</option>`).join('')}</select></label>
       <p class="hint">Например 25-о, ако мислиш бюджета „от заплата до заплата“.</p>
+      <div class="field"><span>Седмична сверка</span>${seg('recon-weekly', st.reconWeekly === false ? 'off' : 'on', [['on', 'Напомняй'], ['off', 'Не напомняй']])}</div>
+      <p class="hint">7 дни след последната сверка на началния екран излиза подсещане да преброиш парите.</p>
       <label class="field"><span>Валута</span>
         <select class="input" id="set-currency">${['EUR', 'BGN', 'USD', 'GBP'].map((c) => `<option ${c === st.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
     </div>
@@ -3520,6 +3561,9 @@ function saveEntry(more) {
   } else if (!categoryId) { toast('Избери категория'); shake($('#f-cats')); return; }
   const rec = { type: F.type, amount, categoryId, splits, date: F.date || today(), merchant: F.merchant.trim(), note: F.note.trim() };
   if (F.qr) rec.qr = F.qr.key;
+  // Предстояща сметка без сума: щом сумата се въвежда преди срока, питаме дали вече е платена (тогава е разход от днес)
+  const old = F.id && S.transactions.find((x) => x.id === F.id);
+  if (old?.recurringId && !old.amount && amount > 0 && rec.date > today() && confirm(`Платена ли е вече?\n\nOK — отчита се като разход днес.\nОтказ — остава предстояща за ${dmy(rec.date)}.`)) rec.date = today();
   const goals = goalsReached();
   let newId = null;
   if (F.id) {
@@ -4147,6 +4191,8 @@ document.addEventListener('click', (e) => {
     case 'review-hide': S.settings.reviewSeen = periodRange(-1).start; save(); render(); break;
     case 'recon-open': openRecon(); break;
     case 'recon-save': saveRecon(); break;
+    case 'recon-later': S.settings.reconSnooze = addDays(today(), 1); save(); render(); toast('Ще ти напомня утре'); break;
+    case 'recon-weekly': S.settings.reconWeekly = d.v === 'on'; save(); render(); break;
     case 'recon-diff': reconAddDiff(); break;
     case 'stmt-import': { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.txt,.tsv,.xlsx,text/csv'; i.onchange = () => i.files[0] && readStatement(i.files[0]); i.click(); } break;
     case 'stmt-acc': syncStmt(); F.stmt.map[d.k] = d.v; renderStmt(); break;
@@ -4555,6 +4601,9 @@ async function lockNow() {
   await flushSave();
   location.reload();
 }
+// Нов ден, докато приложението е стояло отворено: предстоящите за днес сметки стават разход
+let shownDay = today();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S && shownDay !== today()) { shownDay = today(); dropMemo(); render(); } });
 document.addEventListener('visibilitychange', () => {
   if (!Lock.key) return;
   if (document.visibilityState === 'hidden') { Lock.hiddenAt = Date.now(); flushSave(); if (Sync.dirty) Sync.push(); return; }
