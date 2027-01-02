@@ -671,6 +671,42 @@ function coinsValue(f, before) {
   return round2(v);
 }
 
+// Фонд, свързан с модул Инвестиции (f.inv): стойността е сборът на позициите по текущите цени. null, ако не е свързан или няма позиции.
+const FUND_INV = { sec: ['ETF и акции', ['etf', 'stock']], secx: ['ETF, акции и крипто', ['etf', 'stock', 'crypto']] };
+function fundInvTotals(f) {
+  const kinds = FUND_INV[f.inv]?.[1];
+  if (!kinds || !INV().assets.some((a) => !a.archived && kinds.includes(a.kind) && INV().trades.some((t) => t.assetId === a.id))) return null;
+  return invTotals((a) => kinds.includes(a.kind));
+}
+// at = дата → към началото на този месец (запомнена стойност f.snap); бъдеща дата или без дата → сега
+function fundInvValue(f, at) {
+  const t = fundInvTotals(f); if (!t) return null;
+  if (at && at <= today()) return f.snap?.[at] ?? null;
+  return round2(t.value);
+}
+// Веднъж в началото на месеца запомня стойността на свързаните фондове, за да излиза началното салдо в Таблицата
+function snapFundInv() {
+  const k = periodRange(0).start; let ch = false;
+  if (today() > addDays(k, 6)) return;
+  for (const f of S.funds) {
+    if (!f.inv || f.snap?.[k] != null) continue;
+    const t = fundInvTotals(f); if (!t || t.noPrice) continue;
+    f.snap = { ...f.snap, [k]: round2(t.value) }; ch = true;
+  }
+  if (ch) save();
+}
+// Еднократно: инвестиционен фонд, чието име стои в бележките на сделките (напр. брокерът), се свързва с Инвестиции
+function migrateFundInv() {
+  S.migr = S.migr || {};
+  if (S.migr.fundInv || !INV().trades.length) return false;
+  S.migr.fundInv = true;
+  const sec = INV().assets.filter((a) => !a.archived && FUND_INV.secx[1].includes(a.kind));
+  const hit = S.funds.filter((f) => f.kind === 'investment' && !f.archived && !f.inv && f.name.trim().length >= 3 && !fundCoins(f).length && !subFundsOf(f.id, true).length
+    && sec.some((a) => INV().trades.some((t) => t.assetId === a.id && (t.note || '').toLowerCase().includes(f.name.trim().toLowerCase()))));
+  if (hit.length === 1) hit[0].inv = sec.some((a) => a.kind === 'crypto') ? 'secx' : 'sec';
+  return true;
+}
+
 // Всички движения на фонда (без подфондовете): операциите му + разходите в категории, свързани с него (напр. „Касичка“).
 function fundEvents(f) {
   const ev = S.fundOps.filter((o) => o.fundId === f.id).map((o) => ({ ...o }));
@@ -694,6 +730,8 @@ function fundValue(f, pred = () => true, at = null) {
   let v = value === null ? contributed : value;
   const cv = coinsValue(f, at); // фонд с монети: стойността е по цената на метала
   if (cv !== null) v = cv;
+  const iv = fundInvValue(f, at);
+  if (iv !== null) v = iv;
   for (const c of subFundsOf(f.id, true)) v += fundValue(c, pred, at);
   return round2(v);
 }
@@ -721,6 +759,8 @@ function fundStats(f) {
   let hasValue = value !== null;
   const cv = coinsValue(f);
   if (cv !== null) { current = cv; hasValue = true; }
+  const iv = fundInvValue(f);
+  if (iv !== null) { current = iv; hasValue = true; }
   const allOps = [...ops];
   for (const c of subFundsOf(f.id, true)) {
     const cs = fundStats(c);
@@ -2409,7 +2449,7 @@ function viewFunds() {
     <div class="grid-2 cards">${stats.map(card).join('')}</div>
     ${!active.length ? empty('🏦', 'Нямаш активни фондове. Създай авариен фонд или фонд за цел.') : ''}
     ${archived.length ? `<h3>Архивирани</h3><div class="card" style="padding:4px 14px"><ul class="list">${archived.map((f) => `<li class="item" data-action="goto" data-href="#/fund/${f.id}">${badge(f.icon, f.color)}<div class="grow t">${esc(fundName(f.id))}</div><span class="num">${money(fundStats(f).current)}</span></li>`).join('')}</ul></div>` : ''}
-    <p class="hint">Вноските във фонд намаляват свободния остатък, но не се броят за разход. „Стойност“ при инвестициите е текущата им пазарна стойност, която въвеждаш ръчно.</p>`;
+    <p class="hint">Вноските във фонд намаляват свободния остатък, но не се броят за разход. „Стойност“ при инвестициите е текущата им пазарна стойност, която въвеждаш ръчно — освен ако фондът е свързан с Инвестиции (Редактирай → Стойност на фонда).</p>`;
 }
 
 // ---------- Монети: екрани ----------
@@ -2539,9 +2579,10 @@ function viewFund(id) {
   return `<div class="header"><a href="${parent ? '#/fund/' + parent.id : '#/funds'}" class="link-btn" style="text-decoration:none">‹ ${parent ? esc(parent.name) : 'Фондове'}</a><button class="btn sm" data-action="edit-fund" data-id="${f.id}">Редактирай</button></div>
     <div class="row" style="margin-top:8px">${badge(f.icon, f.color)}<div><h1 style="margin:0">${esc(f.name)}</h1><div class="small muted">${parent ? 'Подфонд на ' + esc(parent.name) + ' · ' : ''}${KIND_LABEL[f.kind]}${f.archived ? ' · архивиран' : ''}</div></div></div>
     <div class="card"><div class="muted small">Текуща стойност</div><div class="big num">${money(st.current)}</div>
+      ${fundInvTotals(f) ? `<div class="small muted">🔗 Следва цените в <a href="#/invest">Инвестиции</a> (${FUND_INV[f.inv][0]})</div>` : ''}
       ${f.kind === 'investment' ? `<div class="small">Вложено ${money(st.contributed)} · <span class="${st.gain >= 0 ? 'pos' : 'neg'}">${money(st.gain, true)}</span></div>` : ''}
       ${p !== null ? `<div class="bar sav"><span style="width:${Math.min(100, p * 100)}%"></span></div><div class="small muted" style="margin-top:4px">${Math.round(p * 100)}% от целта ${money(st.target)}${f.kind === 'emergency' && f.targetMonths && !f.target ? ` (${f.targetMonths} × средни месечни разходи)` : ''}</div>` : ''}
-      <div class="row wrap" style="margin-top:12px;gap:6px"><button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="deposit">＋ Вноска</button><button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="withdraw">− Теглене</button>${f.kind === 'investment' ? `<button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="value">Обнови стойност</button>` : ''}</div>
+      <div class="row wrap" style="margin-top:12px;gap:6px"><button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="deposit">＋ Вноска</button><button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="withdraw">− Теглене</button>${f.kind === 'investment' && !fundInvTotals(f) ? `<button class="btn sm" data-action="new-op" data-fund="${f.id}" data-type="value">Обнови стойност</button>` : ''}</div>
     </div>
     ${coinsCard(f)}
     ${subs.length ? `<div class="card"><div class="row between"><h2 style="margin:0">Подфондове</h2><button class="btn sm" data-action="new-subfund" data-id="${f.id}">＋ Подфонд</button></div><ul class="list">${subs.map((c) => { const cs = fundStats(c); return `<li class="item" data-action="goto" data-href="#/fund/${c.id}">${badge(c.icon, c.color)}<div class="grow"><div class="t">${esc(c.name)}${c.archived ? ' <span class="small muted">(архив)</span>' : ''}</div><div class="s">Вложено ${money(cs.contributed)}${cs.hasValue ? ` · <span class="${cs.gain >= 0 ? 'pos' : 'neg'}">${money(cs.gain, true)}</span>` : ''}</div></div><span class="num">${money(cs.current)}</span></li>`; }).join('')}</ul></div>`
@@ -2817,6 +2858,7 @@ const Quotes = {
       this.data.ts = Date.now();
       this.error = errs.length ? 'не се обновиха: ' + errs.join(', ') : '';
       await Store.set('quotes', this.data);
+      if (!errs.length) snapFundInv();
     } catch (e) { this.error = e.message || 'няма връзка'; }
     finally { this.busy = false; }
     if (!F) render();
@@ -3865,10 +3907,10 @@ function deleteCat() {
 function openFund(id, preset = {}) {
   const f = id ? fund(id) : null;
   const parent = preset.parentId && fund(preset.parentId);
-  F = { form: 'fund', id: f?.id || null, parentId: f?.parentId || preset.parentId || '', name: f?.name || '', kind: f?.kind || parent?.kind || 'goal', icon: f?.icon || '🎯', color: f?.color || '#1d4ed8', target: fmtInput(f?.target ?? ''), targetMonths: f?.targetMonths ?? (f ? '' : 6), archived: !!f?.archived };
+  F = { form: 'fund', id: f?.id || null, parentId: f?.parentId || preset.parentId || '', name: f?.name || '', kind: f?.kind || parent?.kind || 'goal', icon: f?.icon || '🎯', color: f?.color || '#1d4ed8', target: fmtInput(f?.target ?? ''), targetMonths: f?.targetMonths ?? (f ? '' : 6), archived: !!f?.archived, inv: f?.inv || '' };
   renderFund();
 }
-function syncFund() { if (!F || F.form !== 'fund') return; F.name = $('#f-name')?.value ?? F.name; F.target = $('#f-target')?.value ?? F.target; F.targetMonths = $('#f-months')?.value ?? F.targetMonths; F.kind = $('#f-kind')?.value || F.kind; F.parentId = $('#f-fparent') ? $('#f-fparent').value : F.parentId; }
+function syncFund() { if (!F || F.form !== 'fund') return; F.name = $('#f-name')?.value ?? F.name; F.target = $('#f-target')?.value ?? F.target; F.targetMonths = $('#f-months')?.value ?? F.targetMonths; F.kind = $('#f-kind')?.value || F.kind; F.inv = $('#f-inv')?.value ?? F.inv; F.parentId = $('#f-fparent') ? $('#f-fparent').value : F.parentId; }
 function renderFund() {
   const n = F.id ? S.fundOps.filter((o) => o.fundId === F.id).length : 0;
   const hasSubs = F.id && subFundsOf(F.id, true).length > 0;
@@ -3879,6 +3921,7 @@ function renderFund() {
       : `<label class="field"><span>Подфонд на</span><select id="f-fparent" class="input"><option value="">— основен фонд —</option>${parents.map((p) => `<option value="${p.id}" ${p.id === F.parentId ? 'selected' : ''}>${esc(p.icon)} ${esc(p.name)}</option>`).join('')}</select></label>`}
     <label class="field"><span>Вид</span><select id="f-kind" class="input" data-change="fund-kind">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}" ${k === F.kind ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     ${F.kind === 'emergency' ? `<label class="field"><span>Цел в месеци разходи</span><input id="f-months" class="input num" inputmode="numeric" value="${esc(F.targetMonths)}" placeholder="напр. 6"></label><p class="hint">Целта се смята като брой месеци × средните ти месечни разходи. Или задай фиксирана сума по-долу.</p>` : ''}
+    ${F.kind === 'investment' && !hasSubs ? `<label class="field"><span>Стойност на фонда</span><select id="f-inv" class="input"><option value="">въвеждам я ръчно</option>${Object.entries(FUND_INV).map(([k, [l]]) => `<option value="${k}" ${k === F.inv ? 'selected' : ''}>от Инвестиции: ${l}</option>`).join('')}</select></label><p class="hint">„От Инвестиции“ събира позициите ти по текущите цени и се обновява сама.</p>` : ''}
     <label class="field"><span>Целева сума (по желание)</span><input id="f-target" class="input num" inputmode="decimal" value="${esc(F.target)}" placeholder="без цел"></label>
     <div class="field"><span>Иконка</span><div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" class="${e === F.icon ? 'on' : ''}" data-action="pick-emoji" data-v="${e}">${e}</button>`).join('')}</div></div>
     <div class="field"><span>Цвят</span><div class="color-row">${COLORS.concat('#1d4ed8').map((c) => `<button type="button" class="${c === F.color ? 'on' : ''}" style="background:${c}" data-action="pick-color" data-v="${c}" aria-label="${c}"></button>`).join('')}</div></div>
@@ -3891,7 +3934,7 @@ function saveFund() {
   syncFund();
   const name = F.name.trim(); if (!name) { toast('Въведи име'); return; }
   const target = parseAmt(F.target), months = parseInt(F.targetMonths, 10);
-  const rec = { name, kind: F.kind, icon: F.icon, color: F.color, target: target > 0 ? target : null, targetMonths: F.kind === 'emergency' && months > 0 ? months : null, parentId: F.parentId || null };
+  const rec = { name, kind: F.kind, icon: F.icon, color: F.color, target: target > 0 ? target : null, targetMonths: F.kind === 'emergency' && months > 0 ? months : null, parentId: F.parentId || null, inv: F.kind === 'investment' && F.inv ? F.inv : null };
   if (F.id) Object.assign(fund(F.id), rec); else S.funds.push({ id: uid(), archived: false, ...rec });
   save(); closeSheet(); render(); toast('Запазено ✓');
 }
@@ -4102,7 +4145,7 @@ function restoreJson(j) {
       if (!confirm(`Копието съдържа ${d.transactions.length} записа. Текущите данни ще бъдат заменени. Продължаваме?`)) return;
       const base = defaultData();
       S = { ...base, ...d, settings: { ...base.settings, ...d.settings }, funds: d.funds || [], fundOps: d.fundOps || [], templates: d.templates || [], rules: d.rules || {} };
-      initRecurring(); migrateKasichka(); initNetWorth(); save(); ensureRecurring(); applyTheme(); render(); toast('Данните са възстановени ✓');
+      initRecurring(); migrateKasichka(); initNetWorth(); migrateFundInv(); save(); ensureRecurring(); applyTheme(); render(); toast('Данните са възстановени ✓');
     } catch (e) { alert('Неуспешно възстановяване: ' + e.message); }
   }
 }
@@ -4738,8 +4781,8 @@ async function saveAuth() {
   render();
   await Sync.load();
   if (!(await Sync.daily())) await Sync.pull();
-  const mig1 = initRecurring(), mig2 = migrateKasichka(), mig3 = initNetWorth();
-  if (mig1 || mig2 || mig3) { save(); render(); }
+  const mig1 = initRecurring(), mig2 = migrateKasichka(), mig3 = initNetWorth(), mig4 = migrateFundInv();
+  if (mig1 || mig2 || mig3 || mig4) { save(); render(); }
   ensureRecurring();
   await Metal.load();
   await Quotes.load();
